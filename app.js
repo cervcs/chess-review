@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=11';
-import { Board } from './board.js?v=11';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=12';
+import { Board } from './board.js?v=12';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -57,7 +57,7 @@ function showTip(e) {
 addEventListener('pointerover', showTip); addEventListener('focusin', showTip); addEventListener('scroll', () => { tip.hidden = true; }, true);
 
 /* ---------- views ---------- */
-const VIEWS = ['home', 'review', 'analyse', 'practice', 'insights'];
+const VIEWS = ['home', 'games', 'review', 'analyse', 'practice', 'insights'];
 let at = '';
 function view(v, push = true) {
   if (v === 'report') v = 'insights'; // links from the previous version
@@ -66,12 +66,14 @@ function view(v, push = true) {
   const moved = at !== v; at = v; tip.hidden = true;
   for (const x of VIEWS) $(x).hidden = x !== v;
   $('foot').hidden = v === 'review' || v === 'analyse';
-  for (const a of document.querySelectorAll('.nav nav a')) a.toggleAttribute('aria-current', a.hash === '#' + (v === 'review' ? 'home' : v));
+  for (const a of document.querySelectorAll('.nav nav a')) a.toggleAttribute('aria-current', a.hash === '#' + (v === 'review' ? 'games' : v));
   if (v !== 'review') { stopPlay(); if (moved) live?.stop(); liveKey = ''; }
   if (v !== 'review' && mode === 'load' && G) { grun++; mode = 'left'; trim(); } // stop a review that was left unfinished
   if (v !== 'analyse') abKey = '';
   if (moved) scrollTo(0, 0);
-  if (v === 'home') drawHome(); else heroStop();
+  document.title = { home: '', games: 'Games - ', review: '', analyse: 'Analysis board - ', practice: 'Practice - ', insights: 'Insights - ' }[v] + 'Chess game review';
+  if (v !== 'home') heroStop();
+  paint();
   if (v === 'review' && mode === 'left') return showGame(G, me);
   if (v === 'review') { if (!G) { const o = store.get('open', null); openPgn(o?.pgn || SAMPLE, false); } else render(true); }
   if (v === 'insights') showReport();
@@ -94,27 +96,34 @@ function heroStop() { clearTimeout(ht); }
 const site = () => document.querySelector('[name=site]:checked').value;
 let S = null, srun = 0, sp = 'all', fr = 'all', fc = 'all', fq = ''; // S: the player whose games are listed
 const gkey = h => [low(h.White), low(h.Black), h.UTCDate || h.Date, h.UTCTime || h.StartTime || ''].join('|');
-function drawHome() {
-  $('hello').hidden = !!S; $('games').hidden = !S;
-  if (!S) { heroStart(); return; }
-  heroStop();
-  html('phead', `${S.pic ? `<img class="av" alt="" src="${esc(S.pic)}">` : `<div class="av">${esc((S.name || '?')[0].toUpperCase())}</div>`}<div class="grow"><h1>${esc(S.name)}</h1><p class="soft">${S.where === 'c' ? 'Chess.com' : S.where === 'l' ? 'Lichess' : 'From your file'}</p></div><button id="swap">Change player</button>`);
-  $('swap').onclick = () => { S = null; srun++; try { history.replaceState(null, '', location.pathname + '#home'); } catch { /* fine */ } drawHome(); $('user').select(); };
-  const done = new Map(store.get('games', []).filter(x => x.v === 2).map(x => [gkey(headersOf(x.pgn)), x]));
-  const l = S.pgns.map((p, i) => { const h = S.hs[i] ||= headersOf(p); return { h, i, sp: speed({ h }) }; }).filter(x => { const c = low(x.h.Black) === low(S.name) ? 'b' : 'w'; return (sp === 'all' || x.sp === sp) && (fc === 'all' || c === fc) && (fr === 'all' || resOf(x.h, c) === +fr) && (!fq || low(c === 'w' ? x.h.Black : x.h.White).includes(low(fq)) || low(openName(x.h)).includes(low(fq))); }), kinds = [...new Set(S.hs.map(h => speed({ h })).filter(Boolean))];
-  html('fsp', `<option value="all">All speeds</option>${kinds.map(k => `<option ${sp === k ? 'selected' : ''}>${k}</option>`).join('')}`); $('filters').hidden = !S.pgns.length;
-  html('glist', l.map(({ h, i, sp }) => {
+const paint = () => { if (at === 'home') drawHome(); else if (at === 'games') drawGames(); };
+const reviewed = () => new Map(store.get('games', []).filter(x => x.v === 2).map(x => [gkey(headersOf(x.pgn)), x]));
+function gameRow(h, i, sp, done) {
     const c = low(h.Black) === low(S.name) ? 'b' : 'w', me = c === 'w' ? 'White' : 'Black', op = c === 'w' ? 'Black' : 'White', r = resOf(h, c), k = r === 1 ? 'w' : r === 0 ? 'l' : 'd', rv = done.get(gkey(h));
     return `<button data-g="${i}"><i class="${k}">${{ w: 'Win', l: 'Loss', d: r == null ? '–' : 'Draw' }[k]}</i><span class="pcx" style="background-image:url(pieces/${c}k.svg)" title="You played ${me}"></span><span class="o"><b>${esc(h[op] || '?')}</b>${h[op + 'Elo'] ? ` <span class="soft">${esc(h[op + 'Elo'])}</span>` : ''}<small>${esc([sp, day(h.UTCDate || h.Date)].filter(Boolean).join(', '))}</small><small class="op">${esc(openName(h))}</small></span>${rv && rv[c] != null ? `<span class="acc"><b>${pct(rv[c])}</b><small>accuracy</small></span>` : ''}<span class="go">${rv ? 'Open' : 'Review'}</span></button>`;
-  }).join('') || (S.busy ? '' : `<p class="soft pad">${S.pgns.length ? 'No games match those filters.' : ''}</p>`));
+}
+function drawHome() {
+  heroStart(); $('recent').hidden = !S; if (!S) return;
+  const done = reviewed(), l = S.pgns.slice(0, 3).map((p, i) => { const h = S.hs[i] ||= headersOf(p); return gameRow(h, i, speed({ h }), done); }).join('');
+  html('recent', `<div class="rh"><h2>${esc(S.name)}'s latest games</h2><a class="btn" href="#games">See all games</a></div><div class="gl2">${l || `<p class="soft pad">${S.busy ? 'Finding your games…' : esc(S.msg || 'No games found.')}</p>`}</div>`);
+}
+function drawGames() {
+  $('phead').hidden = $('nog').hidden = false; $(S ? 'nog' : 'phead').hidden = true;
+  if (!S) { $('filters').hidden = $('gbusy').hidden = $('more').hidden = true; html('glist', ''); $('gmsg').textContent = ''; return; }
+  html('phead', `${S.pic ? `<img class="av" alt="" src="${esc(S.pic)}">` : `<div class="av">${esc((S.name || '?')[0].toUpperCase())}</div>`}<div class="grow"><h1>${esc(S.name)}</h1><p class="soft">${S.where === 'c' ? 'Chess.com' : S.where === 'l' ? 'Lichess' : 'From your file'}</p></div><button id="swap">Change player</button>`);
+  $('swap').onclick = () => { location.hash = 'home'; view('home', false); $('user').focus(); $('user').select(); };
+  const done = reviewed();
+  const l = S.pgns.map((p, i) => { const h = S.hs[i] ||= headersOf(p); return { h, i, sp: speed({ h }) }; }).filter(x => { const c = low(x.h.Black) === low(S.name) ? 'b' : 'w'; return (sp === 'all' || x.sp === sp) && (fc === 'all' || c === fc) && (fr === 'all' || resOf(x.h, c) === +fr) && (!fq || low(c === 'w' ? x.h.Black : x.h.White).includes(low(fq)) || low(openName(x.h)).includes(low(fq))); }), kinds = [...new Set(S.hs.map(h => speed({ h })).filter(Boolean))];
+  html('fsp', `<option value="all">All speeds</option>${kinds.map(k => `<option ${sp === k ? 'selected' : ''}>${k}</option>`).join('')}`); $('filters').hidden = !S.pgns.length;
+  html('glist', l.map(({ h, i, sp }) => gameRow(h, i, sp, done)).join('') || (S.busy ? '' : `<p class="soft pad">${S.pgns.length ? 'No games match those filters.' : ''}</p>`));
   $('gbusy').hidden = !S.busy; $('more').hidden = S.busy || S.end || !S.where; $('gmsg').textContent = S.msg || '';
 }
 const resOf = (h, c) => /^1\/2/.test(h.Result) ? .5 : /^(1-0|0-1)$/.test(h.Result) ? +((h.Result === '1-0') === (c === 'w')) : null;
 const openName = h => h.Opening && h.Opening !== '?' ? h.Opening : decodeURIComponent((h.ECOUrl || '').split('/').pop()).replace(/-/g, ' ').replace(/\s?\d+\..*$/, '').replace(/\.{3}.*$/, '').replace(/ with \d.*$/i, '');
-$('fsp').onchange = e => { sp = e.target.value; drawHome(); }; $('fre').onchange = e => { fr = e.target.value; drawHome(); }; $('fco').onchange = e => { fc = e.target.value; drawHome(); }; $('fqu').oninput = e => { fq = e.target.value.trim(); drawHome(); };
+$('fsp').onchange = e => { sp = e.target.value; drawGames(); }; $('fre').onchange = e => { fr = e.target.value; drawGames(); }; $('fco').onchange = e => { fc = e.target.value; drawGames(); }; $('fqu').oninput = e => { fq = e.target.value.trim(); drawGames(); };
 const clearFilters = () => { sp = fr = fc = 'all'; fq = ''; $('fre').value = $('fco').value = 'all'; $('fqu').value = ''; };
 html('legend', Object.keys(KIND).map(k => `<div>${chip(k)}<b>${KIND[k][0].replace(' move', '')}</b><span>${DEF[k]}</span></div>`).join(''));
-$('glist').onclick = e => { const i = e.target.closest('[data-g]')?.dataset.g; if (i != null) openAt(+i); };
+$('glist').onclick = $('recent').onclick = e => { const i = e.target.closest('[data-g]')?.dataset.g; if (i != null) openAt(+i); };
 $('more').onclick = () => loadMore();
 $('find').onsubmit = e => { e.preventDefault(); const u = $('user').value.trim(); if (u) search(u, site()); };
 $('hopen').onclick = () => openPgn(SAMPLE);
@@ -127,11 +136,11 @@ async function get(url) {
   if (!r.ok) throw new Told(`${name} answered with an error (${r.status}). Try again shortly.`);
   return r;
 }
-async function search(user, where) {
+async function search(user, where, go = true) {
   const my = ++srun; $('ferr').textContent = ''; clearFilters();
   S = { name: user, where, pgns: [], hs: [], buf: [], busy: true, pic: '' }; const me = S; R = null; rrun++;
-  view('home'); drawHome();
-  if (where === 'c') fetch('https://api.chess.com/pub/player/' + encodeURIComponent(low(user))).then(r => r.json()).then(p => { if (S === me && /^https:/.test(p.avatar || '')) { S.pic = p.avatar; if (at === 'home') drawHome(); } }).catch(() => {});
+  if (go) view('games'); paint();
+  if (where === 'c') fetch('https://api.chess.com/pub/player/' + encodeURIComponent(low(user))).then(r => r.json()).then(p => { if (S === me && /^https:/.test(p.avatar || '')) { S.pic = p.avatar; paint(); } }).catch(() => {});
   try {
     if (where === 'c') S.months = (await (await get(`https://api.chess.com/pub/player/${encodeURIComponent(low(user))}/games/archives`)).json()).archives.reverse();
     if (my !== srun) return;
@@ -145,9 +154,9 @@ async function search(user, where) {
     if (!(e instanceof Told)) console.error(e);
     S = null; $('user').value = user; for (const r of document.getElementsByName('site')) r.checked = r.value === where;
     $('ferr').textContent = e instanceof Told ? e.message + (/no player/.test(e.message) ? ' Check the spelling, or try the other site.' : '') : 'Something went wrong reading those games. Try again.';
-    if (at === 'home') drawHome(); return;
+    if (at === 'games') view('home'); else paint(); return;
   }
-  me.busy = false; if (at === 'home') drawHome(); if (at === 'insights') showReport();
+  me.busy = false; paint(); if (at === 'insights') showReport();
 }
 // Adds n more games, newest first
 async function fill(p, n) {
@@ -164,9 +173,9 @@ async function fill(p, n) {
   p.pgns.push(...p.buf.splice(0, n)); if (!p.buf.length && !p.months.length) p.end = true;
 }
 async function loadMore() {
-  const me = S; S.busy = true; S.msg = ''; drawHome();
+  const me = S; S.busy = true; S.msg = ''; paint();
   try { await fill(me, 20); } catch (e) { me.msg = e instanceof Told ? e.message : "Couldn't load more games. Try again."; }
-  me.busy = false; if (S === me && at === 'home') drawHome();
+  me.busy = false; if (S === me) paint();
 }
 
 /* ---------- insights over many games ---------- */
@@ -300,7 +309,7 @@ const bd = new Board($('board'), { onMove: play });
 onEngineFail.call = m => { failed = m; busy('', null); say(m + '. Reload the page, or try an up-to-date browser.'); if (G) drawSay(); };
 const fenNow = () => line.length ? line.at(-1).after : G.fens[ply];
 function openAt(i) { gi = i; const g = parse2(S.pgns[i]); if (!g) return; showGame(g, low(g.h.Black) === low(S.name) ? 'b' : 'w'); }
-function parse2(p) { try { return parse(p); } catch { S.msg = "That game can't be reviewed. It may be a variant, or have no moves."; drawHome(); return null; } }
+function parse2(p) { try { return parse(p); } catch { S.msg = "That game can't be reviewed. It may be a variant, or have no moves."; view('games'); paint(); return null; } }
 function deeper() { const g = G; showGame(g, me, true, 18); }
 function openPgn(pgn, go = true) { const g = parse(pgn), u = low(store.get('user', '')); gi = -1; showGame(g, u && low(g.h.Black) === u ? 'b' : u && low(g.h.White) === u ? 'w' : null, go); }
 function showGame(g, c = null, go = true, force = 0) {
@@ -329,7 +338,7 @@ const GRAPH = '<svg id="graph" role="img" aria-label="Evaluation over the game. 
 
 function setMode(m) {
   mode = m; if (m !== 'step') { line = []; best = retry = null; stopPlay(); }
-  $('review').dataset.mode = m;
+  $('review').dataset.mode = m; $('over').hidden = m !== 'step' && m !== 'end'; $('bkto').textContent = S ? 'Games' : 'Home';
   const b = $('pbody'), f = $('pfoot');
   if (m === 'load') { b.innerHTML = `<div class="load"><b id="lpct">0%</b><h2>Reviewing your game</h2><p class="soft">Stockfish is checking every move.</p><div class="track"><u id="lbar"></u></div></div>`; f.innerHTML = ''; }
   if (m === 'sum') { const n = mineErrs().length; b.innerHTML = bubble(sumText()) + GRAPH + moments() + table() + phases() + `<div class="ends two">${btn('board', 'Open on the analysis board')}${G.depth < 18 ? btn('deeper', 'Analyse deeper') : ''}<button data-a="copy" id="copy">Copy PGN with ratings</button></div><p class="soft sm">Checked by Stockfish 19 to depth ${G.depth}${G.opening ? `. Opening: ${esc(G.opening)}` : ''}.</p>`; f.innerHTML = (n ? btn('redo', `Retry ${plural(n, 'mistake')}`) : '') + btn('start', 'Start review', 'main wide'); }
@@ -507,10 +516,10 @@ async function copyPgn() {
   try { await navigator.clipboard.writeText(o + (G.h.Result || '*')); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Copy was blocked'; }
 }
 const ACT = {
-  start: () => goto(0, true), first: () => goto(0, true), prev, next, play: togglePlay, sum: () => { ply = G.moves.length; setMode('sum'); }, games: () => view('home'),
+  start: () => goto(0, true), first: () => goto(0, true), prev, next, play: togglePlay, sum: () => { ply = G.moves.length; setMode('sum'); }, games: () => view(S ? 'games' : 'home'),
   best: () => showBest(retry ? retry.i : ply), retry: () => startRetry(ply), back: () => goto(best.i, true), nextq: () => { retry = { i: best.i, q: best.q }; best = null; retryNext(); },
   redo: () => { const q = mineErrs(); startRetry(q[0], q); }, nextgame: () => openAt(gi + 1), flip: () => { bd.set({ ...bd.o, flipped: !bd.flipped }); render(); },
-  key: () => { stopPlay(); nextKey(); }, copy: copyPgn, deeper, board: () => abOpen(fenNow()), leave: () => mode === 'step' || mode === 'end' ? ACT.sum() : view('home'),
+  key: () => { stopPlay(); nextKey(); }, copy: copyPgn, deeper, board: () => abOpen(fenNow()), leave: () => ACT.games(), over: () => ACT.sum(),
 };
 $('review').addEventListener('click', e => {
   const a = e.target.closest('[data-a]')?.dataset.a; if (a) return ACT[a]();
@@ -576,7 +585,7 @@ function startPractice(list) { P = { who: R?.who || store.get('report', null)?.w
 function fresh() { Object.assign(P, { state: 'ask', msg: '', wrong: 0, after: null }); }
 function showPractice() {
   const all = mine(), s = stats();
-  if (!all.length) { $('practice').innerHTML = '<h1>Practice</h1><div class="empty" style="margin-top:20px"><i style="background-image:url(pieces/wq.svg)"></i><h2>Nothing to practise yet</h2><p>Review a game or two. Every mistake becomes a position for you to solve here.</p><a class="btn main" href="#home">Pick a game</a></div>'; return; }
+  if (!all.length) { $('practice').innerHTML = '<h1>Practice</h1><div class="empty" style="margin-top:20px"><i style="background-image:url(pieces/wq.svg)"></i><h2>Nothing to practise yet</h2><p>Review a game or two. Every mistake becomes a position for you to solve here.</p><a class="btn main" href="#games">Pick a game</a></div>'; return; }
   const d = due().filter(p => pfilter === 'all' || p.why === pfilter), kinds = [...new Set(all.map(p => p.why))];
   if (!P && d.length) startPractice(d);
   const solved = all.filter(p => s[p.id]?.n).length, tried = all.map(p => s[p.id]).filter(Boolean), first = tried.filter(x => x.r).length;
@@ -628,7 +637,7 @@ function take(text) {
   if (l.length === 1) { try { openPgn(l[0]); $('dpgn').close(); } catch (e) { $('err').textContent = /not supported|No moves/.test(e.message) ? e.message : "That game couldn't be read. Check that the whole PGN was copied."; } return; }
   const names = {}; for (const p of l) { const h = headersOf(p); for (const n of [h.White, h.Black]) if (n) names[n] = (names[n] || 0) + 1; }
   srun++; rrun++; R = null; clearFilters(); S = { name: Object.entries(names).sort((a, b) => b[1] - a[1])[0]?.[0] || '', where: '', pgns: l.slice(0, 500), hs: [], end: true, pic: '' };
-  $('dpgn').close(); view('home'); drawHome();
+  $('dpgn').close(); view('games'); paint();
 }
 $('load').onclick = () => take($('pgn').value);
 $('file').onchange = async e => { if (e.target.files.length) take((await Promise.all([...e.target.files].map(f => f.text()))).join('\n\n')); };
@@ -641,6 +650,6 @@ $('depth').value = store.get('depth', 12); if (!$('depth').value) $('depth').val
 {
   const q = new URLSearchParams(location.search), u = q.get('u')?.slice(0, 40) || store.get('user', ''), w = q.get('u') ? (q.get('s') === 'l' ? 'l' : 'c') : store.get('site', 'c');
   $('user').value = u; for (const r of document.getElementsByName('site')) r.checked = r.value === w;
-  const v = location.hash.slice(1); view(v || 'home', false);
-  if (u) { const keep = at; search(u, w); if (keep !== 'home') view(keep); }
+  const v = location.hash.slice(1); view(v || (q.get('u') ? 'games' : 'home'), false);
+  if (u) search(u, w, false);
 }
