@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=4';
-import { Board } from './board.js?v=4';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=5';
+import { Board } from './board.js?v=5';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -162,7 +162,7 @@ function finishReport() {
   if (!R?.rows.length) return;
   store.set('report', { who: R.who, name: R.name, where: R.where, n: R.n, tc: R.tc, pic: R.pic, ids: R.rows.map(r => r.g.id) });
   const old = store.get('puz', []), seen = new Set(old.map(p => p.id)), add = R.rows.flatMap(r => r.errs).filter(e => !seen.has(e.g.id + ':' + e.i)).map(puzzle);
-  store.set('puz', [...add, ...old].slice(0, 400)); badge(); drawReport();
+  store.set('puz', [...add, ...old].slice(0, 400)); if (P && P.who !== R.who) P = null; badge(); drawReport();
 }
 function summary(g, c) {
   const res = /^1\/2/.test(g.h.Result) ? .5 : /^(1-0|0-1)$/.test(g.h.Result) ? +((g.h.Result === '1-0') === (c === 'w')) : null;
@@ -398,19 +398,21 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
 
 /* ---------- practice ---------- */
 const DAY = 864e5, GAP = [1, 3, 7, 21, 60];
-const puzzle = e => ({ id: e.g.id + ':' + e.i, fen: e.g.fens[e.i - 1], last: e.i > 1 ? { from: e.g.moves[e.i - 2].from, to: e.g.moves[e.i - 2].to } : null, san: label(e.g, e.i), lan: e.g.moves[e.i - 1].lan, ev: e.g.ev[e.i - 1], kind: e.kind, why: e.why, vs: e.vs, loss: Math.round(e.loss), date: e.g.h.Date });
+const puzzle = e => ({ who: R.who, id: e.g.id + ':' + e.i, fen: e.g.fens[e.i - 1], last: e.i > 1 ? { from: e.g.moves[e.i - 2].from, to: e.g.moves[e.i - 2].to } : null, san: label(e.g, e.i), lan: e.g.moves[e.i - 1].lan, ev: e.g.ev[e.i - 1], kind: e.kind, why: e.why, vs: e.vs, loss: Math.round(e.loss), date: e.g.h.Date });
+// Practice follows whoever the latest report is about
+const mine = () => { const w = store.get('report', null)?.who; return store.get('puz', []).filter(p => !p.who || p.who === w); };
 const stats = () => store.get('pst', {}); // id: {n: solved in a row, d: next due, t: tries, r: right first time}
-function due() { const s = stats(), now = Date.now(); return store.get('puz', []).filter(p => !s[p.id]?.n || s[p.id].d <= now); }
+function due() { const s = stats(), now = Date.now(); return mine().filter(p => !s[p.id]?.n || s[p.id].d <= now); }
 function badge() { const n = due().length; $('due').hidden = !n; $('due').textContent = n > 99 ? '99+' : n; }
 let P = null, pb = null, pfilter = 'all';
-function startPractice(list) { P = { list: [...list].sort((a, b) => b.loss - a.loss), k: 0, right: 0, seen: 0 }; fresh(); }
+function startPractice(list) { P = { who: R?.who || store.get('report', null)?.who, list: [...list].sort((a, b) => b.loss - a.loss), k: 0, right: 0, seen: 0 }; fresh(); }
 function fresh() { Object.assign(P, { state: 'ask', msg: '', wrong: 0, after: null }); }
 function showPractice() {
-  const all = store.get('puz', []), s = stats();
+  const all = mine(), s = stats();
   if (!all.length) { $('practice').innerHTML = '<h1>Practice</h1><div class="empty" style="margin-top:20px"><i style="background-image:url(pieces/wq.svg)"></i><h2>Nothing to practise yet</h2><p>Review some of your games. Every mistake and blunder becomes a position for you to solve here.</p><a class="btn main" href="#home">Find my games</a></div>'; return; }
   const d = due().filter(p => pfilter === 'all' || p.why === pfilter), kinds = [...new Set(all.map(p => p.why))];
   if (!P && d.length) startPractice(d);
-  const solved = all.filter(p => s[p.id]?.n).length, tried = Object.values(s), first = tried.filter(x => x.r).length;
+  const solved = all.filter(p => s[p.id]?.n).length, tried = all.map(p => s[p.id]).filter(Boolean), first = tried.filter(x => x.r).length;
   $('practice').innerHTML = `<h1>Practice</h1><p class="soft">Positions from your own games where you went wrong. Solve one and it comes back a few days later, to check it stuck.</p>
   <div class="filt" style="margin:16px 0 0"><div class="seg" style="flex-wrap:wrap">${[['all', 'All'], ...kinds.map(k => [k, WHY[k]])].map(([k, n]) => `<button data-k="${k}" aria-pressed="${pfilter === k}">${n}</button>`).join('')}</div></div>
   <div class="pz"><div><div id="pboard"></div></div><div class="side"><div class="card" id="pcard"></div>
