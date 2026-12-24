@@ -8,12 +8,12 @@
 <link rel="icon" href="pieces/wn.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script>try{const t=JSON.parse(localStorage.getItem('cg.look')||'{}');if(t.theme)document.documentElement.dataset.theme=t.theme;if(t.board)document.documentElement.dataset.board=t.board}catch{}</script>
 </head><body>
 <header class="nav">
   <a class="logo" href="#home"><span></span>Game review</a>
-  <nav aria-label="Main"><a href="#home">Games</a><a href="#insights">Insights<b id="due" hidden></b></a></nav>
+  <nav aria-label="Main"><a href="#home">Games</a><a href="#analyse">Board</a><a href="#practice">Practice<b id="due" hidden></b></a><a href="#insights">Insights</a></nav>
   <button id="gear" class="ic" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
 </header>
 
@@ -30,10 +30,11 @@
       <p class="alt"><button id="open" class="link">Paste a PGN</button> or <button id="hopen" class="link">try an example game</button></p>
     </div>
     <div class="show"><div id="hboard"></div></div>
+    <div class="rate"><h2>Every move gets a rating</h2><div id="legend"></div></div>
   </section>
   <section id="games" class="in" hidden>
     <div class="who" id="phead"></div>
-    <div class="seg" id="speeds"></div>
+    <div id="filters" hidden><input id="fqu" type="search" placeholder="Search opponent or opening" aria-label="Search opponent or opening"><select id="fsp" aria-label="Speed"></select><select id="fre" aria-label="Result"><option value="all">All results</option><option value="1">Wins</option><option value="0">Losses</option><option value="0.5">Draws</option></select><select id="fco" aria-label="Your colour"><option value="all">Both colours</option><option value="w">As White</option><option value="b">As Black</option></select></div>
     <div class="gl2" id="glist"></div>
     <p id="gbusy" class="soft pad" role="status">Finding your games…</p>
     <p id="gmsg" class="pad" role="status"></p>
@@ -54,6 +55,17 @@
   </section>
 </main>
 
+<main id="analyse" class="view" hidden>
+  <section class="bcol" aria-label="Board"><div class="frame"><div class="bar" id="abar" role="img"><u></u></div><div id="aboard"></div></div></section>
+  <section class="panel" aria-label="Analysis">
+    <div class="ah"><h1>Analysis board</h1><b id="aeval"></b></div>
+    <div id="alines"></div>
+    <div id="amoves"></div>
+    <form id="aset"><label for="afen">Position (FEN) or a PGN</label><div><input id="afen" autocomplete="off" spellcheck="false"><button>Load</button></div><p id="aerr" role="alert"></p></form>
+    <div class="af"><button id="aundo">Undo</button><button id="afwd">Redo</button><button id="aflip">Flip</button><button id="areset">Reset</button></div>
+  </section>
+</main>
+
 <main id="insights" class="view in" hidden>
   <div id="rhead"></div>
   <div class="prog" id="rprog" hidden><div class="row"><p id="rstat" role="status"></p><button id="stop">Stop</button></div><div class="track"><u></u></div></div>
@@ -70,7 +82,7 @@
   <h3>Board</h3><div class="sw" id="sBoard"></div>
   <h3>Sound</h3><label class="ck"><input type="checkbox" id="sSound">Play a sound when pieces move</label>
   <h3>Analysis strength</h3><select id="depth" aria-label="Analysis strength"><option value="12">Fast</option><option value="14">Balanced</option><option value="18">Deep (slow)</option></select>
-  <h3>Optional extras</h3><label class="ck"><input type="checkbox" id="sClock">Clock analysis: time spent on moves, and accuracy as your time runs low</label>
+  <h3>Optional extras</h3><label class="ck"><input type="checkbox" id="sArrow">Show an arrow for the best move</label><label class="ck"><input type="checkbox" id="sClock">Clock analysis: time spent on moves, and accuracy as your time runs low</label>
   <h3>Keyboard</h3><p class="soft">Left and right arrows step through moves. Space plays the game. N jumps to the next key moment. F flips the board. Right-drag on the board draws an arrow.</p>
   <h3>Saved data</h3><button id="wipe">Delete my saved games and practice</button></dialog>
 
@@ -80,5 +92,5 @@
   <input type="file" id="file" accept=".pgn,.txt" multiple aria-label="PGN file">
   <p id="err" role="alert"></p><button id="load" class="main">Review it</button></dialog>
 <div id="tip" hidden></div>
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body></html>

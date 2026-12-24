@@ -59,6 +59,8 @@ export class Engine {
 
 // Review jobs share a few engines. Jobs for the game on screen go ahead of a report's jobs.
 const Q = [], W = [];
+// Stops any search whose result nobody is waiting for
+export function trim() { for (const w of W) if (w.busy && !w.j.alive()) w.e.stop(); }
 export function job(pos, go, alive, urgent) {
   return new Promise(done => {
     const j = { pos, go, alive, urgent, done }, at = Q.findIndex(x => !x.urgent);
@@ -73,7 +75,7 @@ function pump() {
     if (w.busy) continue;
     let j; while ((j = Q.shift()) && !j.alive()) j.done(null);
     if (!j) return;
-    w.busy = true;
+    w.busy = true; w.j = j;
     w.e.search(j.pos, j.go, 2).then(r => { w.busy = false; j.done(r || []); pump(); });
   }
 }
