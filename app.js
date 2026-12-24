@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=9';
-import { Board } from './board.js?v=9';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=10';
+import { Board } from './board.js?v=10';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -110,7 +110,7 @@ function drawHome() {
   $('gbusy').hidden = !S.busy; $('more').hidden = S.busy || S.end || !S.where; $('gmsg').textContent = S.msg || '';
 }
 const resOf = (h, c) => /^1\/2/.test(h.Result) ? .5 : /^(1-0|0-1)$/.test(h.Result) ? +((h.Result === '1-0') === (c === 'w')) : null;
-const openName = h => h.Opening && h.Opening !== '?' ? h.Opening : decodeURIComponent((h.ECOUrl || '').split('/').pop()).replace(/-/g, ' ').replace(/\s?\d+\..*$/, '').replace(/\.{3}.*$/, '');
+const openName = h => h.Opening && h.Opening !== '?' ? h.Opening : decodeURIComponent((h.ECOUrl || '').split('/').pop()).replace(/-/g, ' ').replace(/\s?\d+\..*$/, '').replace(/\.{3}.*$/, '').replace(/ with \d.*$/i, '');
 $('fsp').onchange = e => { sp = e.target.value; drawHome(); }; $('fre').onchange = e => { fr = e.target.value; drawHome(); }; $('fco').onchange = e => { fc = e.target.value; drawHome(); }; $('fqu').oninput = e => { fq = e.target.value.trim(); drawHome(); };
 const clearFilters = () => { sp = fr = fc = 'all'; fq = ''; $('fre').value = $('fco').value = 'all'; $('fqu').value = ''; };
 html('legend', Object.keys(KIND).map(k => `<div>${chip(k)}<b>${KIND[k][0].replace(' move', '')}</b><span>${DEF[k]}</span></div>`).join(''));
