@@ -8,7 +8,7 @@
 <link rel="icon" href="pieces/wn.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 <script>try{const t=JSON.parse(localStorage.getItem('cg.look')||'{}');if(t.theme)document.documentElement.dataset.theme=t.theme;if(t.board&&(t.v===2||t.board!=='petrol'))document.documentElement.dataset.board=t.board}catch{}</script>
 </head><body>
 <header class="nav">
@@ -69,6 +69,17 @@
   </section>
 </main>
 
+<main id="finish" class="view" hidden>
+  <section class="bcol" aria-label="Board"><div class="pl" id="oTop"></div><div class="frame" id="oframe"><div class="bar" id="obar" role="img"><u></u></div><div id="oboard"></div></div><div class="pl" id="oBot"></div></section>
+  <section class="panel" aria-label="Play it out">
+    <div class="gh"><button data-o="leave" class="bk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Review</button><h1>Play it out</h1><button data-o="flip" class="ic" aria-label="Flip the board"><svg viewBox="0 0 24 24"><path d="M7 4v15M7 4L3.500 8M7 4l3.500 4M17 20V5M17 20l-3.500-4M17 20l3.500-4"/></svg></button></div>
+    <div id="osay"></div>
+    <div id="olevel"></div>
+    <div class="mv" id="omv"></div>
+    <div id="obtn"></div>
+  </section>
+</main>
+
 <main id="insights" class="view in" hidden>
   <div id="rhead"></div>
   <div class="prog" id="rprog" hidden><div class="row"><p id="rstat" role="status"></p><button id="stop">Stop</button></div><div class="track"><u></u></div></div>
@@ -95,5 +106,5 @@
   <input type="file" id="file" accept=".pgn,.txt" multiple aria-label="PGN file">
   <p id="err" role="alert"></p><button id="load" class="main">Review it</button></dialog>
 <div id="tip" hidden></div>
-<script type="module" src="app.js?v=14"></script>
+<script type="module" src="app.js?v=15"></script>
 </body></html>
