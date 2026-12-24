@@ -1,0 +1,4 @@
+{
+  "functions": { "api/mcp.js": { "maxDuration": 120, "includeFiles": "{engine/*,openings.txt}" } },
+  "rewrites": [{ "source": "/mcp", "destination": "/api/mcp" }]
+}

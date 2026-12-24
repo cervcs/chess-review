@@ -84,10 +84,12 @@ function pump() {
 const book = {};
 export const openingsReady = (async () => {
   try {
-    const t = await (await fetch(new URL('openings.txt', import.meta.url))).text();
+    const at = new URL('openings.txt', import.meta.url), t = at.protocol === 'file:' ? await (await import('node:fs/promises')).readFile(at, 'utf8') : await (await fetch(at)).text(); // the connector runs this file in Node
     for (const l of t.split('\n')) { const [name, sans] = l.split('\t'); let n = book; for (const m of sans.split(' ')) n = n[m] ||= {}; n.$ = name; }
   } catch { /* the review still works without book moves */ }
 })();
+// The opening's name from a list of moves such as ['e4', 'c6']
+export function nameOpening(sans) { let n = book, name = ''; for (const m of sans) { n = n[m]; if (!n) break; if (n.$) name = n.$; } return name; }
 function findBook(g) {
   let n = book, i = 0; g.opening = '';
   while (i < g.moves.length && g.fens[0] === START && (n = n[g.moves[i].san])) { i++; if (n.$) g.opening = n.$; }

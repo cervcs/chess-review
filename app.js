@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=13';
-import { Board } from './board.js?v=13';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=14';
+import { Board } from './board.js?v=14';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
