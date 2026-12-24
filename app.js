@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=10';
-import { Board } from './board.js?v=10';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=11';
+import { Board } from './board.js?v=11';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -65,9 +65,9 @@ function view(v, push = true) {
   if (push && location.hash !== '#' + v) { location.hash = v; return; } // hashchange calls back
   const moved = at !== v; at = v; tip.hidden = true;
   for (const x of VIEWS) $(x).hidden = x !== v;
-  $('foot').hidden = v === 'review';
+  $('foot').hidden = v === 'review' || v === 'analyse';
   for (const a of document.querySelectorAll('.nav nav a')) a.toggleAttribute('aria-current', a.hash === '#' + (v === 'review' ? 'home' : v));
-  if (v !== 'review') { stopPlay(); live?.stop(); liveKey = ''; }
+  if (v !== 'review') { stopPlay(); if (moved) live?.stop(); liveKey = ''; }
   if (v !== 'review' && mode === 'load' && G) { grun++; mode = 'left'; trim(); } // stop a review that was left unfinished
   if (v !== 'analyse') abKey = '';
   if (moved) scrollTo(0, 0);

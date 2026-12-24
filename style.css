@@ -3,7 +3,7 @@
 :root[data-theme=dark]{--bg:#0f2529;--surf:#17363c;--surf2:#22494f;--line:#2f5a61;--ink:#f3f7f5;--soft:#a8c0c1;--acc:#ff8a6a;--on:#2b0f06;--win:#5fcaa6;--loss:#ff7b8b;--draw:#93a8aa;--hero:#143036;color-scheme:dark}
 :root[data-board=rose]{--lt:#f4e3dd;--dk:#b9606a}:root[data-board=slate]{--lt:#dfe3ea;--dk:#74839c}:root[data-board=wood]{--lt:#efd9b4;--dk:#b07d4f}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth}.view{scroll-margin-top:60px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip;min-height:100dvh;display:flex;flex-direction:column}
 h1,h2,h3{font-family:Gabarito,Figtree,system-ui,sans-serif;line-height:1.1;margin:0;letter-spacing:-.01em}p{margin:0}
 .in{width:100%;max-width:1240px;margin-inline:auto;padding-inline:max(16px,3vw)}
