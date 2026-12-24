@@ -211,7 +211,10 @@ export const posCmd = (g, i, extra = []) => {
 };
 export function restore(g, depth) {
   const saved = store.get('games', []).find(x => x.id === g.id);
-  if (saved?.v === 2 && saved.ev.length === g.fens.length && saved.depth >= depth) { g.ev = saved.ev; g.depth = saved.depth; }
+  if (saved?.v === 2 && saved.ev.length === g.fens.length && saved.depth >= depth) {
+    g.ev = saved.ev; g.depth = saved.depth;
+    if (g.pgn.includes('%clk') && !saved.pgn.includes('%clk')) save(g); // an older copy was kept without clock times
+  }
   return done(g);
 }
 export function save(g) {
