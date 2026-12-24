@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=3';
-import { Board } from './board.js?v=3';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=4';
+import { Board } from './board.js?v=4';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -134,7 +134,7 @@ async function search(user, where, n, tc) {
   if (!user) return $('user').focus();
   store.set('user', user); store.set('site', where);
   const my = ++rrun; R = { who: low(user), name: user, where, n, tc, rows: [], skipped: 0, pic: '' }; F = { c: 'all', r: 'all' };
-  say(''); view('report'); drawReport(); busy(`Finding ${user}'s games…`, 0);
+  say(''); busy(`Finding ${user}'s games…`, 0); view('report'); drawReport();
   avatar(where, user).then(p => { if (my === rrun && /^https:/.test(p)) { R.pic = p; drawHead(); } });
   try {
     const l = await getGames(where, user, n, tc); if (my !== rrun) return;
@@ -205,7 +205,7 @@ function drawReport() {
 
   // What to fix: the clearest findings, most useful first
   const fix = [];
-  const top = wl.find(([k]) => k !== 'deep'); if (top && top[1] > 1) fix.push([top[1] + '×', { hung: 'you left a piece where it could be taken. Before each move, check what your opponent can capture.', free: 'you missed a piece you could have taken for free. Look at every capture first.', mate: 'you allowed a forced mate. Check for checks against your king before you move.', nomate: 'you had a forced mate and missed it. Look at every check when the enemy king is exposed.', tac: 'you walked into a tactic that cost material. Before you move, look for your opponent\'s checks and captures.', mtac: 'you missed a tactic that wins material. Look at every check and capture before you settle on a move.' }[top[0]]]);
+  const top = wl.find(([k]) => k !== 'deep'); if (top && top[1] > 1) fix.push([top[1] + '×', { hung: 'you left a piece where it could be taken. Before each move, check what your opponent can capture.', free: 'you missed a piece you could have taken for free. Look at every capture first.', mate: 'you allowed a forced mate. Check for checks against your king before you move.', nomate: 'you had a forced mate and missed it. Look at every check when the enemy king is exposed.', tac: 'you walked into a tactic that cost material. Before you move, look for your opponent\'s checks and captures.', mtac: 'you missed a tactic that wins material. Look at every check and capture before you settle on a move.', king: 'your king came under attack. Get it safe before you start anything else.', pawn: 'you dropped a pawn, or missed one. Count attackers and defenders before each capture.' }[top[0]]]);
   const en = [0, 1, 2].filter(p => ph[p].length >= 15).sort((a, b) => pa[a] - pa[b]); if (en.length > 1 && pa[en.at(-1)] - pa[en[0]] >= 2) fix.push([pct(pa[en[0]]) + '%', `is your ${PH[en[0]].toLowerCase()} accuracy, your weakest phase. Your ${PH[en.at(-1)].toLowerCase()} is at ${pct(pa[en.at(-1)])}%.`]);
   if (tm[3].length >= 10 && tm[0].length >= 10 && ta[0] - ta[3] >= 3) fix.push([`−${(ta[0] - ta[3]).toFixed(0)}`, `points of accuracy once you're under 10% of your clock. Play the opening faster and save time for later.`]);
   if (tot.x > 1) fix.push([tot.x + '×', 'your opponent slipped and you let them off. After a strange move, ask what it leaves undefended.']);
@@ -223,8 +223,8 @@ function drawReport() {
     <section class="card w5"><h2>Every move, rated</h2>${Object.keys(KIND).map(k => hbar(chip(k) + KIND[k][1], 0, 100 * (tot[k] || 0) / big, tot[k] || 0, KIND[k][3], `${KIND[k][1]}|${DEF[k]}`)).join('')}</section>
     <section class="card w7"><h2>Why the mistakes happened</h2>${errs.length ? wl.map(([k, v]) => hbar(WHY[k], 0, 100 * v / wl[0][1], v, '', '', true)).join('') + `<p class="soft" style="margin:8px 0 20px">Mistakes, misses and blunders only: ${errs.length} in ${plural(n, 'game')}.</p>` : '<p class="soft" style="margin-bottom:20px">No mistakes or blunders in these games.</p>'}
       <h2>Accuracy by phase</h2>${PH.map((x, p) => hbar(x, 0, pa[p] ?? 0, pct(pa[p]), '', `${x}|${plural(ph[p].length, 'move')}`, true)).join('')}</section>
-    <section class="card w5"><h2>Accuracy by time left</h2>${tm.some(t => t.length) ? TM.map((x, p) => hbar(x, 0, ta[p] ?? 0, tm[p].length ? pct(ta[p]) : '–', '', `${x}|${plural(tm[p].length, 'move')}, book moves left out`, true)).join('') + '<p class="soft" style="margin-top:8px">Share of your starting clock still left when you moved.</p>' : '<p class="soft">These games have no clock times.</p>'}</section>
-    <section class="card w7"><h2>Openings</h2><table><thead><tr><th>Opening</th><th>Games</th><th class="hide">Results</th><th>Accuracy</th></tr></thead><tbody>${opl.slice(0, 8).map(o => `<tr><td>${esc(o.o)}<small>as ${o.c === 'w' ? 'White' : 'Black'}</small></td><td>${o.l.length}</td><td class="hide">${wdl(o.l).bar}</td><td>${pct(avg(o.l.map(r => r.acc)))}</td></tr>`).join('')}</tbody></table></section>
+    ${tm.some(t => t.length) ? '<section class="card w5"><h2>Accuracy by time left</h2>' + TM.map((x, p) => hbar(x, 0, ta[p] ?? 0, tm[p].length ? pct(ta[p]) : '–', '', `${x}|${plural(tm[p].length, 'move')}, book moves left out`, true)).join('') + '<p class="soft" style="margin-top:8px">Share of your starting clock still left when you moved.</p></section>' : ''}
+    <section class="card ${tm.some(t => t.length) ? 'w7' : 'w12'}"><h2>Openings</h2><table><thead><tr><th>Opening</th><th>Games</th><th class="hide">Results</th><th>Accuracy</th></tr></thead><tbody>${opl.slice(0, 8).map(o => `<tr><td>${esc(o.o)}<small>as ${o.c === 'w' ? 'White' : 'Black'}</small></td><td>${o.l.length}</td><td class="hide">${wdl(o.l).bar}</td><td>${pct(avg(o.l.map(r => r.acc)))}</td></tr>`).join('')}</tbody></table></section>
     <section class="card w12"><h2>Games</h2><div class="gl">${l.map(r => { const k = r.res === 1 ? 'w' : r.res === 0 ? 'l' : 'd'; return `<button data-g="${R.rows.indexOf(r)}"><i class="${k}"></i><span class="r"><b>${{ w: 'Won', l: 'Lost', d: r.res == null ? 'Unfinished' : 'Drew' }[k]}</b> <span class="soft">as ${r.c === 'w' ? 'White' : 'Black'}</span></span><span class="o">${esc(r.vs)}${r.velo ? ` (${r.velo})` : ''}<small>${esc(r.g.opening || 'Unknown opening')}</small></span><span class="ks">${['br', 'gr', 'm', 'x', 'b'].filter(x => r.n[x]).map(x => chip(x) + r.n[x]).join(' ')}</span><span class="t soft">${day(r.g.h.Date)}<small>${speed(r.g)}</small></span><span class="a">${pct(r.acc)}</span></button>`; }).join('')}</div></section>
   </div>`);
   if ($('pgo')) $('pgo').onclick = () => { finishReport(); P = null; pfilter = 'all'; startPractice(errs.map(puzzle)); view('practice'); };
@@ -429,7 +429,7 @@ function drawPuzzle() {
   c.innerHTML = `<p class="soft">Position ${P.k + 1} of ${P.list.length}</p><h2>${{ ask: `${turn === 'w' ? 'White' : 'Black'} to play. Find a better move.`, wait: 'Checking…', ok: '<span class="ok">Correct</span>', shown: 'The answer' }[P.state]}</h2>
     <p>${P.msg ? P.msg : `Against ${esc(p.vs)} you played <b>${esc(p.san)}</b> ${chip(p.kind)}`}</p>${over ? pvHtml2(p) : ''}
     <div class="row">${over ? '<button class="main" id="pnext">Next position</button>' : `<button id="phint" ${P.hint ? 'disabled' : ''}>Hint</button><button id="pshow">Show answer</button>`}</div>`;
-  if ($('phint')) $('phint').onclick = () => { P.hint = true; P.wrong++; const m = sanLine(p.fen, p.ev.p.slice(0, 1))[0]; P.msg = `${{ hung: 'One of your pieces is in danger.', free: 'Something can be taken for free.', mate: 'Your king is in danger.', nomate: 'There is a forced mate.', tac: 'Your opponent is threatening a tactic.', mtac: 'There is a tactic that wins material.', deep: 'Look for the most active move.' }[p.why]} Try moving the piece on <b>${m?.from}</b>.`; drawPuzzle(); };
+  if ($('phint')) $('phint').onclick = () => { P.hint = true; P.wrong++; const m = sanLine(p.fen, p.ev.p.slice(0, 1))[0]; P.msg = `${{ hung: 'One of your pieces is in danger.', free: 'Something can be taken for free.', mate: 'Your king is in danger.', nomate: 'There is a forced mate.', tac: 'Your opponent is threatening a tactic.', mtac: 'There is a tactic that wins material.', king: 'Think about king safety.', pawn: 'Count the pawns.', deep: 'Look for the most active move.' }[p.why]} Try moving the piece on <b>${m?.from}</b>.`; drawPuzzle(); };
   if ($('pshow')) $('pshow').onclick = () => { score(p, false); P.state = 'shown'; P.msg = `You played <b>${esc(p.san)}</b> ${chip(p.kind)} in the game.`; drawPuzzle(); };
   if ($('pnext')) { $('pnext').onclick = () => { P.k++; P.hint = false; fresh(); drawPuzzle(); }; $('pnext').focus({ preventScroll: true }); }
 }

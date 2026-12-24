@@ -1,6 +1,6 @@
 // A chessboard: sliding pieces, click or drag to move, arrows, a rating badge, and right-drag to draw.
 import { Chess } from './chess.js';
-import { KIND, NAMES } from './core.js?v=3';
+import { KIND, NAMES } from './core.js?v=4';
 
 const COLOURS = { best: '#2f6fed', mine: '#e08a00' };
 

@@ -241,7 +241,7 @@ export function sanLine(fen, ucis) {
 export const NAMES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
 // Why was it a mistake? Read from the engine's own replies.
-export const WHY = { hung: 'Left a piece hanging', free: 'Missed a free piece', mate: 'Allowed a forced mate', nomate: 'Missed a forced mate', tac: 'Allowed a tactic', mtac: 'Missed a tactic', deep: 'Harder to spot' };
+export const WHY = { hung: 'Left a piece hanging', free: 'Missed a free piece', mate: 'Allowed a forced mate', nomate: 'Missed a forced mate', tac: 'Allowed a tactic', mtac: 'Missed a tactic', king: 'Let the king be attacked', pawn: 'Dropped or missed a pawn', deep: 'Positional slip' };
 export function why(g, i) {
   g.w ||= []; if (g.w[i]) return g.w[i];
   const a = g.ev[i - 1], b = g.ev[i], m = g.moves[i - 1], s = m.color === 'w' ? 1 : -1, opp = s > 0 ? 'b' : 'w';
@@ -256,5 +256,8 @@ export function why(g, i) {
   const against = sanLine(m.after, b.p), mine = sanLine(m.before, a.p), took = m.captured ? V[m.captured] : 0;
   if (reply && swing(against, opp) - took >= 2) return set('tac', `It runs into ${reply.san}, which wins material.`);
   if (best && swing(mine, m.color) >= 2) return set('mtac', `${best.san} would have won material.`);
-  return set('deep', best ? `${best.san} was the stronger idea.` : 'The position slipped.');
+  if (against.filter(x => x.color === opp && /[+#]/.test(x.san)).length > 1) return set('king', `It opens your king to an attack, starting with ${reply.san}.`);
+  if (reply && swing(against, opp) - took >= 1) return set('pawn', `It drops a pawn after ${reply.san}.`);
+  if (best && swing(mine, m.color) - took >= 1) return set('pawn', `${best.san} would have won a pawn.`);
+  return set('deep', best ? `No material was lost, but ${best.san} was the stronger plan.` : 'The position slipped.');
 }
