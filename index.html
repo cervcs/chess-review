@@ -8,7 +8,7 @@
 <link rel="icon" href="pieces/wn.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script>try{const t=JSON.parse(localStorage.getItem('cg.look')||'{}');if(t.theme)document.documentElement.dataset.theme=t.theme;if(t.board)document.documentElement.dataset.board=t.board}catch{}</script>
 </head><body>
 <header class="nav">
@@ -72,6 +72,7 @@
   <h3>Theme</h3><div class="seg" id="sTheme"><label><input type="radio" name="th" value="dark">Dark</label><label><input type="radio" name="th" value="light">Light</label></div>
   <h3>Board</h3><div class="sw" id="sBoard"></div>
   <h3>Sound</h3><label class="ck"><input type="checkbox" id="sSound">Play a sound when pieces move</label>
+  <h3>Optional extras</h3><label class="ck"><input type="checkbox" id="sClock">Clock analysis: time spent on moves, and accuracy as your time runs low</label>
   <h3>Keyboard</h3><p class="soft">Left and right arrows step through moves. Space plays the game. N jumps to the next key moment. F flips the board. Right-drag on the board draws an arrow.</p>
   <h3>Saved data</h3><button id="wipe">Delete my saved games and practice</button></dialog>
 
@@ -81,5 +82,5 @@
   <input type="file" id="file" accept=".pgn,.txt" multiple aria-label="PGN file">
   <p id="err" role="alert"></p><button id="load" class="main">Review it</button></dialog>
 <div id="tip" hidden></div>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body></html>

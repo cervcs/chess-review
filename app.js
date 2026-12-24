@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=5';
-import { Board } from './board.js?v=5';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=6';
+import { Board } from './board.js?v=6';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -13,18 +13,21 @@ const clock = s => s == null ? '' : s >= 3600 ? `${Math.floor(s / 3600)}:${Strin
 const depth = () => +$('depth').value;
 
 /* ---------- look, sound, tooltip ---------- */
-const look = { theme: root.dataset.theme, board: root.dataset.board || 'petrol', sound: true, ...store.get('look', {}) };
+const look = { theme: root.dataset.theme, board: root.dataset.board || 'petrol', sound: true, clock: false, clockAsk: true, ...store.get('look', {}) };
 const applyLook = () => { root.dataset.theme = look.theme; root.dataset.board = look.board; store.set('look', look); };
 const BOARDS = { petrol: ['Petrol', '#e9e6d8', '#4f8790'], rose: ['Rose', '#f4e3dd', '#b9606a'], slate: ['Slate', '#dfe3ea', '#74839c'], wood: ['Wood', '#efd9b4', '#b07d4f'] };
 function drawSettings() {
   html('sBoard', Object.entries(BOARDS).map(([k, [n, a, b]]) => `<button data-b="${k}" aria-label="${n}" aria-pressed="${look.board === k}"><i style="background:conic-gradient(${a} 25%,${b} 0 50%,${a} 0 75%,${b} 0)"></i></button>`).join(''));
   for (const r of document.getElementsByName('th')) r.checked = r.value === look.theme;
-  $('sSound').checked = look.sound;
+  $('sSound').checked = look.sound; $('sClock').checked = look.clock;
 }
 $('gear').onclick = () => { drawSettings(); $('dset').showModal(); };
 $('sTheme').onchange = e => { look.theme = e.target.value; applyLook(); drawGraph(); };
 $('sBoard').onclick = e => { const b = e.target.closest('[data-b]')?.dataset.b; if (b) { look.board = b; applyLook(); drawSettings(); } };
 $('sSound').onchange = e => { look.sound = e.target.checked; applyLook(); };
+// Clock analysis is an optional extra: off until someone turns it on
+function setClock(on) { look.clock = on; applyLook(); if (at === 'report') drawReport(); if (at === 'review') render(); }
+$('sClock').onchange = e => setClock(e.target.checked);
 let sure = false;
 $('wipe').onclick = () => {
   if (!sure) { sure = true; $('wipe').textContent = 'Press again to delete everything'; setTimeout(() => { sure = false; $('wipe').textContent = 'Delete my saved games and practice'; }, 4000); return; }
@@ -207,11 +210,12 @@ function drawReport() {
   const fix = [];
   const top = wl.find(([k]) => k !== 'deep'); if (top && top[1] > 1) fix.push([top[1] + '×', { hung: 'you left a piece where it could be taken. Before each move, check what your opponent can capture.', free: 'you missed a piece you could have taken for free. Look at every capture first.', mate: 'you allowed a forced mate. Check for checks against your king before you move.', nomate: 'you had a forced mate and missed it. Look at every check when the enemy king is exposed.', tac: 'you walked into a tactic that cost material. Before you move, look for your opponent\'s checks and captures.', mtac: 'you missed a tactic that wins material. Look at every check and capture before you settle on a move.', king: 'your king came under attack. Get it safe before you start anything else.', pawn: 'you dropped a pawn, or missed one. Count attackers and defenders before each capture.' }[top[0]]]);
   const en = [0, 1, 2].filter(p => ph[p].length >= 15).sort((a, b) => pa[a] - pa[b]); if (en.length > 1 && pa[en.at(-1)] - pa[en[0]] >= 2) fix.push([pct(pa[en[0]]) + '%', `is your ${PH[en[0]].toLowerCase()} accuracy, your weakest phase. Your ${PH[en.at(-1)].toLowerCase()} is at ${pct(pa[en.at(-1)])}%.`]);
-  if (tm[3].length >= 10 && tm[0].length >= 10 && ta[0] - ta[3] >= 3) fix.push([`−${(ta[0] - ta[3]).toFixed(0)}`, `points of accuracy once you're under 10% of your clock. Play the opening faster and save time for later.`]);
+  if (look.clock && tm[3].length >= 10 && tm[0].length >= 10 && ta[0] - ta[3] >= 3) fix.push([`−${(ta[0] - ta[3]).toFixed(0)}`, `points of accuracy once you're under 10% of your clock. Play the opening faster and save time for later.`]);
   if (tot.x > 1) fix.push([tot.x + '×', 'your opponent slipped and you let them off. After a strange move, ask what it leaves undefended.']);
   const bad = opl.filter(o => o.l.length > 1 && o.o !== 'Other').sort((a, b) => avg(a.l.map(r => r.acc)) - avg(b.l.map(r => r.acc)))[0]; if (bad && opl.length > 2) fix.push([pct(avg(bad.l.map(r => r.acc))) + '%', `accuracy in the ${esc(bad.o)} as ${bad.c === 'w' ? 'White' : 'Black'}, your lowest in an opening you repeat.`]);
   if (!fix.length) fix.push([((tot.b || 0) / n).toFixed(1), 'blunders a game. Nothing else stands out yet, so review more games for a clearer picture.']);
 
+  const timed = tm.some(t => t.length), clockOn = look.clock && timed;
   html('rep', `${filt}
   <div class="kpi"><div class="hot"><b>${pct(avg(l.map(r => r.acc)))}%</b><p>average accuracy. Your opponents played at ${pct(avg(l.map(r => r.opp)))}%.</p></div>
     <div><b>${w.a.join(' / ')}</b><p>won, drawn, lost</p>${w.bar}</div>
@@ -223,11 +227,13 @@ function drawReport() {
     <section class="card w5"><h2>Every move, rated</h2>${Object.keys(KIND).map(k => hbar(chip(k) + KIND[k][1], 0, 100 * (tot[k] || 0) / big, tot[k] || 0, KIND[k][3], `${KIND[k][1]}|${DEF[k]}`)).join('')}</section>
     <section class="card w7"><h2>Why the mistakes happened</h2>${errs.length ? wl.map(([k, v]) => hbar(WHY[k], 0, 100 * v / wl[0][1], v, '', '', true)).join('') + `<p class="soft" style="margin:8px 0 20px">Mistakes, misses and blunders only: ${errs.length} in ${plural(n, 'game')}.</p>` : '<p class="soft" style="margin-bottom:20px">No mistakes or blunders in these games.</p>'}
       <h2>Accuracy by phase</h2>${PH.map((x, p) => hbar(x, 0, pa[p] ?? 0, pct(pa[p]), '', `${x}|${plural(ph[p].length, 'move')}`, true)).join('')}</section>
-    ${tm.some(t => t.length) ? '<section class="card w5"><h2>Accuracy by time left</h2>' + TM.map((x, p) => hbar(x, 0, ta[p] ?? 0, tm[p].length ? pct(ta[p]) : '–', '', `${x}|${plural(tm[p].length, 'move')}, book moves left out`, true)).join('') + '<p class="soft" style="margin-top:8px">Share of your starting clock still left when you moved.</p></section>' : ''}
-    <section class="card ${tm.some(t => t.length) ? 'w7' : 'w12'}"><h2>Openings</h2><table><thead><tr><th>Opening</th><th>Games</th><th class="hide">Results</th><th>Accuracy</th></tr></thead><tbody>${opl.slice(0, 8).map(o => `<tr><td>${esc(o.o)}<small>as ${o.c === 'w' ? 'White' : 'Black'}</small></td><td>${o.l.length}</td><td class="hide">${wdl(o.l).bar}</td><td>${pct(avg(o.l.map(r => r.acc)))}</td></tr>`).join('')}</tbody></table></section>
+    ${clockOn ? '<section class="card w5"><h2>Accuracy by time left</h2>' + TM.map((x, p) => hbar(x, 0, ta[p] ?? 0, tm[p].length ? pct(ta[p]) : '–', '', `${x}|${plural(tm[p].length, 'move')}, book moves left out`, true)).join('') + '<p class="soft" style="margin-top:8px">Share of your starting clock still left when you moved.</p></section>' : ''}
+    <section class="card ${clockOn ? 'w7' : 'w12'}"><h2>Openings</h2><table><thead><tr><th>Opening</th><th>Games</th><th class="hide">Results</th><th>Accuracy</th></tr></thead><tbody>${opl.slice(0, 8).map(o => `<tr><td>${esc(o.o)}<small>as ${o.c === 'w' ? 'White' : 'Black'}</small></td><td>${o.l.length}</td><td class="hide">${wdl(o.l).bar}</td><td>${pct(avg(o.l.map(r => r.acc)))}</td></tr>`).join('')}</tbody></table></section>
+    ${timed && !look.clock && look.clockAsk ? '<section class="card w12 extra"><div><h2>Recommended extra: clock analysis</h2><p class="soft">See whether you play worse when your time is running low, and how long you spent on each move.</p></div><button class="main" id="ckon">Turn it on</button><button id="ckno">No thanks</button></section>' : ''}
     <section class="card w12"><h2>Games</h2><div class="gl">${l.map(r => { const k = r.res === 1 ? 'w' : r.res === 0 ? 'l' : 'd'; return `<button data-g="${R.rows.indexOf(r)}"><i class="${k}"></i><span class="r"><b>${{ w: 'Won', l: 'Lost', d: r.res == null ? 'Unfinished' : 'Drew' }[k]}</b> <span class="soft">as ${r.c === 'w' ? 'White' : 'Black'}</span></span><span class="o">${esc(r.vs)}${r.velo ? ` (${r.velo})` : ''}<small>${esc(r.g.opening || 'Unknown opening')}</small></span><span class="ks">${['br', 'gr', 'm', 'x', 'b'].filter(x => r.n[x]).map(x => chip(x) + r.n[x]).join(' ')}</span><span class="t soft">${day(r.g.h.Date)}<small>${speed(r.g)}</small></span><span class="a">${pct(r.acc)}</span></button>`; }).join('')}</div></section>
   </div>`);
   if ($('pgo')) $('pgo').onclick = () => { finishReport(); P = null; pfilter = 'all'; startPractice(errs.map(puzzle)); view('practice'); };
+  if ($('ckon')) { $('ckon').onclick = () => setClock(true); $('ckno').onclick = () => { look.clockAsk = false; setClock(false); }; }
   drawTrend(l);
 }
 function speed(g) { const t = g.h.TimeControl || ''; if (t.includes('/') || t === '-') return 'Daily'; const [b, i] = t.split('+').map(Number); if (!b) return ''; const s = b + 40 * (i || 0); return s < 180 ? 'Bullet' : s < 480 || (s < 600 && b < 600) ? 'Blitz' : s < 1500 || b < 1800 ? 'Rapid' : 'Classical'; }
@@ -304,7 +310,7 @@ function drawTop(j = !line.length && ply ? judge(G, ply) : null) {
   for (const [id, c] of [['pTop', bd.flipped ? 'w' : 'b'], ['pBot', bd.flipped ? 'b' : 'w']]) {
     const o = c === 'w' ? 'b' : 'w', n = c === 'w' ? G.h.White : G.h.Black, el = c === 'w' ? G.h.WhiteElo : G.h.BlackElo, d = mat(c) - mat(o);
     const took = Object.keys(full).map(k => `<i style="background-image:url(pieces/${o}${k}.svg)"></i>`.repeat(Math.max(0, full[k] - (cnt[o][k] || 0)))).join('');
-    let t = null; for (let i = ply; i > 0; i--) if (G.moves[i - 1].color === c && G.clk[i] != null) { t = G.clk[i]; break; } if (t == null && G.clk.length && G.base) t = G.base;
+    let t = null; if (look.clock) for (let i = ply; i > 0; i--) if (G.moves[i - 1].color === c && G.clk[i] != null) { t = G.clk[i]; break; } if (look.clock && t == null && G.clk.length && G.base) t = G.base;
     html(id, `<b>${esc(n || (c === 'w' ? 'White' : 'Black'))}</b>${el && el !== '?' ? `<span class="soft">${esc(el)}</span>` : ''}<span class="cp">${took}${d > 0 ? `<em>+${d}</em>` : ''}</span>${t != null ? `<span class="ck2">${clock(t)}</span>` : ''}`);
   }
   const h = G.h, rows = R?.rows.length && gi >= 0;
@@ -329,7 +335,7 @@ function drawCoach() {
       else if (j.kind === 'best') t += 'The best move. Stockfish would play this too.';
       else if (err) t += `<b>${KIND[j.kind][0]}.</b> ${esc(why(G, ply).t)} ${who}'s winning chances went from ${pc(a)} to ${pc(b)}.`;
       else t += j.kind === 'ex' ? 'Excellent. Practically as good as the best move.' : 'Good, though there was something slightly better.';
-      if (G.spent[ply] != null && err && (G.spent[ply] < 2 || G.spent[ply] > G.base * .15)) t += ` Played in ${G.spent[ply] < 10 ? G.spent[ply].toFixed(1) : Math.round(G.spent[ply])} seconds.`;
+      if (look.clock && G.spent[ply] != null && err && (G.spent[ply] < 2 || G.spent[ply] > G.base * .15)) t += ` Played in ${G.spent[ply] < 10 ? G.spent[ply].toFixed(1) : Math.round(G.spent[ply])} seconds.`;
       t += '</p>'; if (j.loss > 0 && !b.t && j.kind !== 'book') t += pvHtml('best', ply - 1, [], G.fens[ply - 1], a.p?.slice(0, 5), 'Better');
       if (err && b.p) t += pvHtml('pun', ply, [], G.fens[ply], b.p.slice(0, 5), 'Reply');
     }
@@ -352,7 +358,7 @@ function drawTab(scroll) {
     let h = '<div class="mv">';
     G.moves.forEach((m, k) => {
       const i = k + 1, n = m.before.split(' ')[5], j = judge(G, i); if (m.color === 'w') h += `<span>${n}.</span>`; else if (!k) h += `<span>${n}.</span><i></i>`;
-      h += `<button data-p="${i}" class="${i === ply ? 'on' : ''}">${esc(m.san)}${j ? chip(j.kind) : ''}${G.spent[i] != null ? `<small>${G.spent[i] < 10 ? G.spent[i].toFixed(1) : Math.round(G.spent[i])}s</small>` : ''}</button>`;
+      h += `<button data-p="${i}" class="${i === ply ? 'on' : ''}">${esc(m.san)}${j ? chip(j.kind) : ''}${look.clock && G.spent[i] != null ? `<small>${G.spent[i] < 10 ? G.spent[i].toFixed(1) : Math.round(G.spent[i])}s</small>` : ''}</button>`;
     });
     const y = el.scrollTop; el.innerHTML = h + '</div>'; el.scrollTop = y;
     const on = el.querySelector('.on'); if (scroll) el.scrollTop = on ? on.offsetTop - el.offsetTop - el.clientHeight / 2 + 18 : 0;
