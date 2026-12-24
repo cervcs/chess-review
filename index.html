@@ -8,43 +8,37 @@
 <link rel="icon" href="pieces/wn.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script>try{const t=JSON.parse(localStorage.getItem('cg.look')||'{}');if(t.theme)document.documentElement.dataset.theme=t.theme;if(t.board)document.documentElement.dataset.board=t.board}catch{}</script>
 </head><body>
 <header class="nav">
   <a class="logo" href="#home"><span></span>Game review</a>
-  <nav aria-label="Main"><a href="#home">Home</a><a href="#report">Report</a><a href="#review">Board</a><a href="#practice">Practice<b id="due" hidden></b></a></nav>
+  <nav aria-label="Main"><a href="#home">Games</a><a href="#insights">Insights<b id="due" hidden></b></a></nav>
   <button id="gear" class="ic" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
 </header>
 
 <main id="home" class="view">
-  <section class="hero"><div class="in">
+  <section id="hello" class="in" hidden>
     <div class="pitch">
-      <h1>Find out where your chess games were won and lost</h1>
-      <p>Type your username. Stockfish 19 goes through your recent games, rates every move and shows you what to fix. It's free, with no sign-up.</p>
+      <h1>Review your chess games for free</h1>
       <form id="find">
         <div class="seg" role="radiogroup" aria-label="Site"><label><input type="radio" name="site" value="c" checked>Chess.com</label><label><input type="radio" name="site" value="l">Lichess</label></div>
-        <div class="big"><input id="user" aria-label="Username" placeholder="Your username" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="main">Review my games</button></div>
-        <div class="opts">
-          <label>Games<select id="count"><option value="5">Last 5</option><option value="10" selected>Last 10</option><option value="20">Last 20</option><option value="50">Last 50</option></select></label>
-          <label>Speed<select id="tc"><option value="all">All speeds</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="daily">Daily</option></select></label>
-          <label>Analysis<select id="depth"><option value="12" selected>Quick</option><option value="14">Standard</option><option value="18">Deep</option></select></label>
-        </div>
+        <input id="user" aria-label="Username" placeholder="Your username" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <button class="main">Show my games</button>
+        <p id="ferr" role="alert"></p>
       </form>
-      <button id="open" class="link">Or add a game from a PGN</button>
+      <p class="alt"><button id="open" class="link">Paste a PGN</button> or <button id="hopen" class="link">try an example game</button></p>
     </div>
-    <figure class="show"><div class="frame"><div class="bar"><u id="hbar"></u></div><div id="hboard"></div></div>
-      <figcaption><span id="hcap"></span><button id="hopen" class="link">Open this game</button></figcaption></figure>
-  </div></section>
-  <section class="back in" id="back" hidden></section>
-  <section class="in rate"><h2>How every move is rated</h2><div id="legend"></div></section>
-</main>
-
-<main id="report" class="view in" hidden>
-  <div id="rhead"></div>
-  <div class="prog" id="rprog" hidden><div class="row"><p id="rstat" role="status"></p><button id="stop">Stop</button></div><div class="track"><u></u></div></div>
-  <p id="rmsg" class="msg" role="status"></p>
-  <div id="rep"></div>
+    <div class="show"><div id="hboard"></div></div>
+  </section>
+  <section id="games" class="in" hidden>
+    <div class="who" id="phead"></div>
+    <div class="seg" id="speeds"></div>
+    <div class="gl2" id="glist"></div>
+    <p id="gbusy" class="soft pad" role="status">Finding your games…</p>
+    <p id="gmsg" class="pad" role="status"></p>
+    <button id="more" class="wide" hidden>Load more games</button>
+  </section>
 </main>
 
 <main id="review" class="view" hidden>
@@ -54,14 +48,17 @@
     <div class="pl" id="pBot"></div>
   </section>
   <section class="panel" aria-label="Review">
-    <div class="gh"><button id="gprev" class="ic" aria-label="Previous game in the report"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div id="ghead"></div><button id="gnext" class="ic" aria-label="Next game in the report"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
-    <div class="track" id="gprog" hidden><u></u></div>
-    <div id="coach" aria-live="polite"></div>
-    <svg id="graph" role="img" aria-label="Evaluation over the game. Click to jump to a move."></svg>
-    <div class="tabs" role="tablist"><button role="tab" data-t="moves">Moves</button><button role="tab" data-t="sum">Summary</button><button role="tab" data-t="eng">Engine</button></div>
-    <div id="tab" role="tabpanel"></div>
-    <div class="ctl"><button id="first" aria-label="Start of game">«</button><button id="prev" aria-label="Previous move">‹</button><button id="play" aria-label="Play through the game"></button><button id="next" aria-label="Next move">›</button><button id="last" aria-label="End of game">»</button><button id="key" class="main">Next key moment</button></div>
+    <div class="gh"><button data-a="leave" class="ic" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Game review</h1><button data-a="flip" class="ic" aria-label="Flip the board"><svg viewBox="0 0 24 24"><path d="M7 4v15M7 4L3.500 8M7 4l3.500 4M17 20V5M17 20l-3.500-4M17 20l3.500-4"/></svg></button></div>
+    <div id="pbody"></div>
+    <div id="pfoot"></div>
   </section>
+</main>
+
+<main id="insights" class="view in" hidden>
+  <div id="rhead"></div>
+  <div class="prog" id="rprog" hidden><div class="row"><p id="rstat" role="status"></p><button id="stop">Stop</button></div><div class="track"><u></u></div></div>
+  <p id="rmsg" class="msg" role="status"></p>
+  <div id="rep"></div>
 </main>
 
 <main id="practice" class="view in" hidden></main>
@@ -72,15 +69,16 @@
   <h3>Theme</h3><div class="seg" id="sTheme"><label><input type="radio" name="th" value="dark">Dark</label><label><input type="radio" name="th" value="light">Light</label></div>
   <h3>Board</h3><div class="sw" id="sBoard"></div>
   <h3>Sound</h3><label class="ck"><input type="checkbox" id="sSound">Play a sound when pieces move</label>
+  <h3>Analysis strength</h3><select id="depth" aria-label="Analysis strength"><option value="12">Fast</option><option value="14">Balanced</option><option value="18">Deep (slow)</option></select>
   <h3>Optional extras</h3><label class="ck"><input type="checkbox" id="sClock">Clock analysis: time spent on moves, and accuracy as your time runs low</label>
   <h3>Keyboard</h3><p class="soft">Left and right arrows step through moves. Space plays the game. N jumps to the next key moment. F flips the board. Right-drag on the board draws an arrow.</p>
   <h3>Saved data</h3><button id="wipe">Delete my saved games and practice</button></dialog>
 
 <dialog id="dpgn" aria-label="Add a game"><div class="hd"><h2>Add a game</h2><button data-close>Close</button></div>
-  <p class="soft">Paste a PGN, or choose a file. On Chess.com, open a game and use Share, then PGN.</p>
+  <p class="soft">Paste one game, or choose a file with as many as you like. On Chess.com, open a game and use Share, then PGN.</p>
   <textarea id="pgn" aria-label="Paste PGN" placeholder="1. e4 e5 2. Nf3 …"></textarea>
   <input type="file" id="file" accept=".pgn,.txt" multiple aria-label="PGN file">
   <p id="err" role="alert"></p><button id="load" class="main">Review it</button></dialog>
 <div id="tip" hidden></div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body></html>

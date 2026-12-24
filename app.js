@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=7';
-import { Board } from './board.js?v=7';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail } from './core.js?v=8';
+import { Board } from './board.js?v=8';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -10,7 +10,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const low = s => (s || '').toLowerCase();
 const day = s => { const m = (s || '').match(/^(\d{4})\.(\d\d)\.(\d\d)$/); return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
 const clock = s => s == null ? '' : s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}` : `${Math.floor(s / 60)}:${s < 20 ? (s % 60).toFixed(1).padStart(4, '0') : String(Math.floor(s % 60)).padStart(2, '0')}`;
-const depth = () => +$('depth').value;
+const depth = () => +$('depth').value || 12;
 
 /* ---------- look, sound, tooltip ---------- */
 const look = { theme: root.dataset.theme, board: root.dataset.board || 'petrol', sound: true, clock: false, clockAsk: true, ...store.get('look', {}) };
@@ -22,16 +22,16 @@ function drawSettings() {
   $('sSound').checked = look.sound; $('sClock').checked = look.clock;
 }
 $('gear').onclick = () => { drawSettings(); $('dset').showModal(); };
-$('sTheme').onchange = e => { look.theme = e.target.value; applyLook(); drawGraph(); };
+$('sTheme').onchange = e => { look.theme = e.target.value; applyLook(); };
 $('sBoard').onclick = e => { const b = e.target.closest('[data-b]')?.dataset.b; if (b) { look.board = b; applyLook(); drawSettings(); } };
 $('sSound').onchange = e => { look.sound = e.target.checked; applyLook(); };
 // Clock analysis is an optional extra: off until someone turns it on
-function setClock(on) { look.clock = on; applyLook(); if (at === 'report') drawReport(); if (at === 'review') render(); }
+function setClock(on) { look.clock = on; applyLook(); if (at === 'insights') drawReport(); if (at === 'review') render(true); }
 $('sClock').onchange = e => setClock(e.target.checked);
 let sure = false;
 $('wipe').onclick = () => {
   if (!sure) { sure = true; $('wipe').textContent = 'Press again to delete everything'; setTimeout(() => { sure = false; $('wipe').textContent = 'Delete my saved games and practice'; }, 4000); return; }
-  for (const k of ['games', 'report', 'open', 'puz', 'pst']) { try { localStorage.removeItem('cg.' + k); } catch { /* nothing stored */ } }
+  for (const k of ['games', 'report', 'open', 'puz', 'pst', 'user']) { try { localStorage.removeItem('cg.' + k); } catch { /* nothing stored */ } }
   location.hash = '#home'; location.reload();
 };
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
@@ -56,96 +56,116 @@ function showTip(e) {
 addEventListener('pointerover', showTip); addEventListener('focusin', showTip); addEventListener('scroll', () => { tip.hidden = true; }, true);
 
 /* ---------- views ---------- */
-const VIEWS = ['home', 'report', 'review', 'practice'];
+const VIEWS = ['home', 'review', 'insights', 'practice'];
 let at = '';
 function view(v, push = true) {
+  if (v === 'report') v = 'insights'; // links from the previous version
   if (!VIEWS.includes(v)) v = 'home';
   if (push && location.hash !== '#' + v) { location.hash = v; return; } // hashchange calls back
   const moved = at !== v; at = v; tip.hidden = true;
   for (const x of VIEWS) $(x).hidden = x !== v;
   $('foot').hidden = v === 'review';
-  for (const a of document.querySelectorAll('.nav nav a')) a.toggleAttribute('aria-current', a.hash === '#' + v);
+  for (const a of document.querySelectorAll('.nav nav a')) a.toggleAttribute('aria-current', a.hash === '#' + (v === 'practice' ? 'insights' : v === 'review' ? 'home' : v));
   if (v !== 'review') { stopPlay(); live?.stop(); liveKey = ''; }
   if (moved) scrollTo(0, 0);
-  if (v === 'home') { drawBack(); heroStart(); } else heroStop();
-  if (v === 'review') { if (!G) openPgn(store.get('open', null)?.pgn || SAMPLE, store.get('open', null)?.ply || 0, false); render(true); }
-  if (v === 'report') showReport();
+  if (v === 'home') drawHome(); else heroStop();
+  if (v === 'review') { if (!G) { const o = store.get('open', null); openPgn(o?.pgn || SAMPLE, false); } else render(true); }
+  if (v === 'insights') showReport();
   if (v === 'practice') showPractice();
 }
 addEventListener('hashchange', () => view(location.hash.slice(1), false));
 
-/* ---------- home ---------- */
+/* ---------- home: find a player, pick a game ---------- */
 const DEF = {
-  br: 'A sacrifice that works.', gr: 'The only move that keeps the position this good.', best: "Stockfish's own first choice.", ex: 'As good as the best move, near enough.', good: 'Fine, with something slightly better.',
-  book: 'Known opening theory.', i: 'Gives away a little.', m: 'Costs a real part of your chances.', x: 'Your opponent slipped and you let them off.', b: 'Throws away the position, or a big part of it.',
+  br: 'A sacrifice that works', gr: 'The only move that holds the position', best: "Stockfish's first choice", ex: 'Practically as good as the best move', good: 'Fine, but something was slightly better',
+  book: 'Known opening theory', i: 'Gives away a little', m: 'Costs a real part of your chances', x: 'Your opponent slipped and you let them off', b: 'Throws away a big part of the position',
 };
-html('legend', Object.keys(KIND).map(k => `<div>${chip(k)}<b>${KIND[k][0].replace(' move', '')}</b><span>${DEF[k]}</span></div>`).join(''));
 const hero = parse(SAMPLE), hb = new Board($('hboard'), { label: "Morphy's Opera Game, playing through" });
 const HK = 'book book book book book book book i best best best i best good good best best i br best best i gr ex br best gr i best best br best best'.split(' ');
-const HW = [36, 34, 32, 29, 24, 20, 17, 17, 17, 12, 8, 7, 5, 5, 2, 0, 0]; // Black's share of the bar, from ply 17
 let hp = 31, ht = 0;
-function heroDraw() {
-  const m = hero.moves[hp - 1]; hb.set({ fen: hero.fens[hp], last: m, kind: HK[hp - 1], locked: true });
-  $('hbar').style.height = 100 - HW[Math.max(0, hp - 17)] + '%';
-  html('hcap', `${chip(HK[hp - 1])} ${Math.ceil(hp / 2)}${hp % 2 ? '.' : '…'} ${esc(m.san)} in Morphy's Opera Game, 1858`);
-}
+function heroDraw() { const m = hero.moves[hp - 1]; hb.set({ fen: hero.fens[hp], last: m, kind: HK[hp - 1], locked: true }); }
 function heroStart() { clearTimeout(ht); heroDraw(); if (matchMedia('(prefers-reduced-motion:reduce)').matches) return; const step = () => { hp = hp >= 33 ? 18 : hp + 1; heroDraw(); ht = setTimeout(step, hp === 33 ? 5000 : hp === 31 ? 3200 : 1700); }; ht = setTimeout(step, 3200); }
 function heroStop() { clearTimeout(ht); }
-$('hopen').onclick = () => openPgn(SAMPLE, 0);
-function drawBack() {
-  const r = store.get('report', null), n = due().length; $('back').hidden = !(r?.ids?.length || n);
-  html('back', `<div><div class="grow"><h2>Welcome back${r?.name ? ', ' + esc(r.name) : ''}</h2><p class="soft">${r?.ids?.length ? `Your last report covers ${plural(r.ids.length, 'game')}.` : ''} ${n ? `${plural(n, 'position')} ready to practise.` : ''}</p></div>${r?.ids?.length ? '<a class="btn main" href="#report">Open my report</a>' : ''}${n ? '<a class="btn" href="#practice">Practise</a>' : ''}</div>`);
-}
 const site = () => document.querySelector('[name=site]:checked').value;
-{
-  $('user').value = store.get('user', ''); for (const r of document.getElementsByName('site')) r.checked = r.value === store.get('site', 'c');
-  for (const id of ['count', 'tc', 'depth']) { const v = store.get(id, null); if (v != null) $(id).value = v; if (!$(id).value) $(id).selectedIndex = id === 'count' ? 1 : 0; $(id).onchange = () => store.set(id, $(id).value); }
+let S = null, srun = 0, sp = 'all', shown = 0; // S: the player whose games are listed
+const gkey = h => [low(h.White), low(h.Black), h.UTCDate || h.Date, h.UTCTime || h.StartTime || ''].join('|');
+function drawHome() {
+  $('hello').hidden = !!S; $('games').hidden = !S;
+  if (!S) { heroStart(); return; }
+  heroStop();
+  html('phead', `${S.pic ? `<img class="av" alt="" src="${esc(S.pic)}">` : `<div class="av">${esc((S.name || '?')[0].toUpperCase())}</div>`}<div class="grow"><h1>${esc(S.name)}</h1><p class="soft">${S.where === 'c' ? 'Chess.com' : S.where === 'l' ? 'Lichess' : 'From your file'}</p></div><button id="swap">Change player</button>`);
+  $('swap').onclick = () => { S = null; srun++; try { history.replaceState(null, '', location.pathname + '#home'); } catch { /* fine */ } drawHome(); $('user').select(); };
+  const done = new Map(store.get('games', []).filter(x => x.v === 2).map(x => [gkey(headersOf(x.pgn)), x]));
+  const l = S.pgns.map((p, i) => { const h = S.hs[i] ||= headersOf(p); return { h, i, sp: speed({ h }) }; }).filter(x => sp === 'all' || x.sp === sp), kinds = [...new Set(S.hs.map(h => speed({ h })).filter(Boolean))];
+  html('speeds', kinds.length > 1 ? [['all', 'All'], ...kinds.map(k => [k, k])].map(([k, n]) => `<button data-sp="${k}" aria-pressed="${sp === k}">${n}</button>`).join('') : '');
+  html('glist', l.map(({ h, i, sp }) => {
+    const c = low(h.Black) === low(S.name) ? 'b' : 'w', me = c === 'w' ? 'White' : 'Black', op = c === 'w' ? 'Black' : 'White', r = resOf(h, c), k = r === 1 ? 'w' : r === 0 ? 'l' : 'd', rv = done.get(gkey(h));
+    return `<button data-g="${i}"><i class="${k}">${{ w: 'Win', l: 'Loss', d: r == null ? '–' : 'Draw' }[k]}</i><span class="pcx" style="background-image:url(pieces/${c}k.svg)" title="You played ${me}"></span><span class="o"><b>${esc(h[op] || '?')}</b>${h[op + 'Elo'] ? ` <span class="soft">${esc(h[op + 'Elo'])}</span>` : ''}<small>${esc([sp, day(h.UTCDate || h.Date)].filter(Boolean).join(', '))}</small></span>${rv && rv[c] != null ? `<span class="acc"><b>${pct(rv[c])}</b><small>accuracy</small></span>` : ''}<span class="go">${rv ? 'Open' : 'Review'}</span></button>`;
+  }).join('') || (S.busy ? '' : `<p class="soft pad">No ${sp === 'all' ? '' : sp.toLowerCase() + ' '}games here yet.</p>`));
+  $('gbusy').hidden = !S.busy; $('more').hidden = S.busy || S.end || !S.where; $('gmsg').textContent = S.msg || '';
 }
-
-/* ---------- fetching games ---------- */
+const resOf = (h, c) => /^1\/2/.test(h.Result) ? .5 : /^(1-0|0-1)$/.test(h.Result) ? +((h.Result === '1-0') === (c === 'w')) : null;
+$('speeds').onclick = e => { const k = e.target.dataset.sp; if (k) { sp = k; drawHome(); } };
+$('glist').onclick = e => { const i = e.target.closest('[data-g]')?.dataset.g; if (i != null) openAt(+i); };
+$('more').onclick = () => loadMore();
+$('find').onsubmit = e => { e.preventDefault(); const u = $('user').value.trim(); if (u) search(u, site()); };
+$('hopen').onclick = () => openPgn(SAMPLE);
 class Told extends Error {} // an error whose text is meant for the person
-async function getGames(where, user, n, tc) {
-  const name = where === 'c' ? 'Chess.com' : 'Lichess', u = encodeURIComponent(low(user));
-  const get = async url => {
-    let r; try { r = await fetch(url); } catch { throw new Told(`Couldn't reach ${name}. Check your connection and try again.`); }
-    if (r.status === 404) throw new Told(`${name} has no player called “${user}”. Check the spelling, or try the other site.`);
-    if (r.status === 429) throw new Told(`${name} is limiting requests. Wait a minute and try again.`);
-    if (!r.ok) throw new Told(`${name} answered with an error (${r.status}). Try again shortly.`);
-    return r;
-  };
-  if (where === 'l') {
-    const types = { all: 'ultraBullet,bullet,blitz,rapid,classical,correspondence', daily: 'correspondence', bullet: 'ultraBullet,bullet', rapid: 'rapid,classical' }[tc] || tc;
-    return split(await (await get(`https://lichess.org/api/games/user/${u}?max=${n}&clocks=true&perfType=${types}`)).text());
-  }
-  const months = (await (await get(`https://api.chess.com/pub/player/${u}/games/archives`)).json()).archives.reverse(), out = [];
-  for (const m of months.slice(0, 24)) { // one request at a time, as Chess.com asks
-    let l; try { l = (await (await get(m)).json()).games; } catch (e) { if (/no player/.test(e.message)) continue; throw e; }
-    out.push(...l.filter(g => g.rules === 'chess' && g.pgn && (tc === 'all' || g.time_class === tc)).sort((a, b) => b.end_time - a.end_time).map(g => g.pgn));
-    if (out.length >= n) break;
-  }
-  return out.slice(0, n);
+async function get(url) {
+  const name = S.where === 'c' ? 'Chess.com' : 'Lichess';
+  let r; try { r = await fetch(url); } catch { throw new Told(`Couldn't reach ${name}. Check your connection and try again.`); }
+  if (r.status === 404) throw new Told(`${name} has no player called “${S.name}”.`);
+  if (r.status === 429) throw new Told(`${name} is limiting requests. Wait a minute and try again.`);
+  if (!r.ok) throw new Told(`${name} answered with an error (${r.status}). Try again shortly.`);
+  return r;
 }
-async function avatar(where, user) { if (where !== 'c') return ''; try { return (await (await fetch('https://api.chess.com/pub/player/' + encodeURIComponent(low(user)))).json()).avatar || ''; } catch { return ''; } }
+async function search(user, where) {
+  const my = ++srun; $('ferr').textContent = ''; sp = 'all';
+  S = { name: user, where, pgns: [], hs: [], buf: [], busy: true, pic: '' }; const me = S; R = null; rrun++;
+  view('home'); drawHome();
+  if (where === 'c') fetch('https://api.chess.com/pub/player/' + encodeURIComponent(low(user))).then(r => r.json()).then(p => { if (S === me && /^https:/.test(p.avatar || '')) { S.pic = p.avatar; if (at === 'home') drawHome(); } }).catch(() => {});
+  try {
+    if (where === 'c') S.months = (await (await get(`https://api.chess.com/pub/player/${encodeURIComponent(low(user))}/games/archives`)).json()).archives.reverse();
+    if (my !== srun) return;
+    await fill(me, 20); if (my !== srun) return;
+    const h = S.hs[0] || (S.pgns[0] && headersOf(S.pgns[0])); if (h) S.name = low(h.White) === low(user) ? h.White : low(h.Black) === low(user) ? h.Black : user;
+    store.set('user', S.name); store.set('site', where); $('user').value = S.name;
+    try { history.replaceState(null, '', `?u=${encodeURIComponent(S.name)}&s=${where}${location.hash}`); } catch { /* address stays as it is */ }
+    if (!S.pgns.length) S.msg = 'This player has no standard games yet.';
+  } catch (e) {
+    if (my !== srun) return;
+    if (!(e instanceof Told)) console.error(e);
+    S = null; $('user').value = user; for (const r of document.getElementsByName('site')) r.checked = r.value === where;
+    $('ferr').textContent = e instanceof Told ? e.message + (/no player/.test(e.message) ? ' Check the spelling, or try the other site.' : '') : 'Something went wrong reading those games. Try again.';
+    if (at === 'home') drawHome(); return;
+  }
+  me.busy = false; if (at === 'home') drawHome(); if (at === 'insights') showReport();
+}
+// Adds n more games, newest first
+async function fill(p, n) {
+  const u = encodeURIComponent(low(p.name));
+  if (p.where === 'l') {
+    const last = p.pgns.length && headersOf(p.pgns.at(-1)), until = last ? `&until=${Date.parse(`${last.UTCDate.replace(/\./g, '-')}T${last.UTCTime}Z`) - 1}` : '';
+    const l = split(await (await get(`https://lichess.org/api/games/user/${u}?max=${n}&clocks=true&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence${until}`)).text());
+    p.pgns.push(...l); if (l.length < n) p.end = true; return;
+  }
+  while (p.buf.length < n && p.months.length) { // one request at a time, as Chess.com asks
+    const m = p.months.shift(); let l; try { l = (await (await get(m)).json()).games; } catch (e) { if (/no player/.test(e.message)) continue; throw e; }
+    p.buf.push(...l.filter(g => g.rules === 'chess' && g.pgn).sort((a, b) => b.end_time - a.end_time).map(g => g.pgn));
+  }
+  p.pgns.push(...p.buf.splice(0, n)); if (!p.buf.length && !p.months.length) p.end = true;
+}
+async function loadMore() {
+  const me = S; S.busy = true; S.msg = ''; drawHome();
+  try { await fill(me, 20); } catch (e) { me.msg = e instanceof Told ? e.message : "Couldn't load more games. Try again."; }
+  me.busy = false; if (S === me && at === 'home') drawHome();
+}
 
-/* ---------- the report ---------- */
-let R = null, rrun = 0, F = { c: 'all', r: 'all' };
+/* ---------- insights over many games ---------- */
+let detOpen = false, R = null, rrun = 0, F = { c: 'all', r: 'all' };
 const busy = (t, f) => { $('rprog').hidden = f == null; if (f != null) { $('rstat').textContent = t; $('rprog').querySelector('u').style.width = f * 100 + '%'; } };
 const say = t => { $('rmsg').textContent = t || ''; };
 $('stop').onclick = () => { rrun++; busy('', null); say(R?.rows.length ? `Stopped after ${plural(R.rows.length, 'game')}.` : 'Stopped.'); finishReport(); };
-$('find').onsubmit = e => { e.preventDefault(); search($('user').value.trim(), site(), +$('count').value, $('tc').value); };
-async function search(user, where, n, tc) {
-  if (!user) return $('user').focus();
-  store.set('user', user); store.set('site', where);
-  const my = ++rrun; R = { who: low(user), name: user, where, n, tc, rows: [], skipped: 0, pic: '' }; F = { c: 'all', r: 'all' };
-  say(''); busy(`Finding ${user}'s games…`, 0); view('report'); drawReport();
-  avatar(where, user).then(p => { if (my === rrun && /^https:/.test(p)) { R.pic = p; drawHead(); } });
-  try {
-    const l = await getGames(where, user, n, tc); if (my !== rrun) return;
-    if (!l.length) { busy('', null); return say(`No ${tc === 'all' ? '' : tc + ' '}games found for ${user}. Try another speed.`); }
-    try { history.replaceState(null, '', `?u=${encodeURIComponent(user)}&s=${where}${location.hash}`); } catch { /* address stays as it is */ }
-    await run(l, my);
-  } catch (e) { if (my !== rrun) return; busy('', null); say(e instanceof Told ? e.message : 'Something went wrong while reading those games. Try again.'); if (!(e instanceof Told)) console.error(e); }
-}
 async function run(pgns, my) {
   const alive = () => my === rrun, dp = depth(); await openingsReady;
   R.total = pgns.length;
@@ -163,12 +183,12 @@ async function run(pgns, my) {
 }
 function finishReport() {
   if (!R?.rows.length) return;
-  store.set('report', { who: R.who, name: R.name, where: R.where, n: R.n, tc: R.tc, pic: R.pic, ids: R.rows.map(r => r.g.id) });
+  store.set('report', { who: R.who, name: R.name, ids: R.rows.map(r => r.g.id) });
   const old = store.get('puz', []), seen = new Set(old.map(p => p.id)), add = R.rows.flatMap(r => r.errs).filter(e => !seen.has(e.g.id + ':' + e.i)).map(puzzle);
   store.set('puz', [...add, ...old].slice(0, 400)); if (P && P.who !== R.who) P = null; badge(); drawReport();
 }
 function summary(g, c) {
-  const res = /^1\/2/.test(g.h.Result) ? .5 : /^(1-0|0-1)$/.test(g.h.Result) ? +((g.h.Result === '1-0') === (c === 'w')) : null;
+  const res = resOf(g.h, c);
   const r = { g, c, res, acc: accuracy(g, c), opp: accuracy(g, c === 'w' ? 'b' : 'w'), n: {}, ph: [[], [], []], tm: [[], [], [], []], errs: [], elo: +(c === 'w' ? g.h.WhiteElo : g.h.BlackElo) || null, vs: (c === 'w' ? g.h.Black : g.h.White) || '?', velo: +(c === 'w' ? g.h.BlackElo : g.h.WhiteElo) || null };
   g.moves.forEach((m, k) => {
     if (m.color !== c) return;
@@ -184,12 +204,10 @@ const wdl = l => { const n = v => l.filter(r => r.res === v).length, a = [n(1), 
 const hbar = (label, v, w, val, col, tp, wide) => `<div class="hb${wide ? ' wide' : ''}" ${tp ? `data-tip="${esc(tp)}"` : ''}><span>${label}</span><i><u style="width:${w}%${col ? ';background:' + col : ''}"></u></i><b>${val}</b></div>`;
 
 function drawHead() {
-  if (!R) { html('rhead', ''); return; }
-  const el = R.rows.find(r => r.elo)?.elo;
-  html('rhead', `<div class="who">${R.pic ? `<img class="av" alt="" src="${esc(R.pic)}">` : `<div class="av">${esc((R.name || '?')[0].toUpperCase())}</div>`}<div class="grow"><h1>${esc(R.name)}</h1><p class="soft">${R.where === 'l' ? 'Lichess' : R.where === 'c' ? 'Chess.com' : 'Your files'}${el ? `, rated ${el} in the latest game` : ''}</p></div>
-  <div class="acts">${R.where && $('rprog').hidden ? `<button id="again">Check for new games</button>${R.n < 50 ? `<button id="more">Review ${R.n < 10 ? 10 : R.n < 20 ? 20 : 50} games</button>` : ''}` : ''}<a class="btn" href="#home">New search</a></div></div>`);
-  if ($('again')) $('again').onclick = () => search(R.name, R.where, R.n, R.tc);
-  if ($('more')) $('more').onclick = () => search(R.name, R.where, R.n < 10 ? 10 : R.n < 20 ? 20 : 50, R.tc);
+  const n = due().length;
+  html('rhead', `<div class="who"><div class="grow"><h1>Insights</h1><p class="soft">${R?.rows.length ? `What ${esc(R.name)}'s last ${plural(R.rows.length, 'game')} have in common` : 'What your games have in common'}</p></div>
+  <div class="acts">${R?.rows.length && $('rprog').hidden && S && R.rows.length < Math.min(50, S.pgns.length) ? `<button id="more2">Use ${Math.min(50, S.pgns.length)} games</button>` : ''}${n && !R?.rows.length ? `<a class="btn main" href="#practice">Practise ${plural(n, 'mistake')}</a>` : ''}</div></div>`);
+  if ($('more2')) $('more2').onclick = () => insights(50);
 }
 function drawReport() {
   drawHead();
@@ -197,7 +215,7 @@ function drawReport() {
   const l = R.rows.filter(r => (F.c === 'all' || r.c === F.c) && (F.r === 'all' || r.res === +F.r));
   const seg = (k, o) => `<div class="seg">${o.map(([v, n]) => `<button data-f="${k}:${v}" aria-pressed="${F[k] === v}">${n}</button>`).join('')}</div>`;
   const filt = `<div class="filt">${seg('c', [['all', 'Both colours'], ['w', 'White'], ['b', 'Black']])}${seg('r', [['all', 'All results'], ['1', 'Won'], ['0.5', 'Drew'], ['0', 'Lost']])}</div>`;
-  if (!l.length) { html('rep', filt + '<div class="empty"><h2>No games match</h2><p>Try another colour or result.</p></div>'); return; }
+  if (!l.length) { html('rep', `${filt}<div class="empty"><h2>No games match</h2><p>Try another colour or result.</p></div>`); return; }
   const tot = {}, w = wdl(l); for (const r of l) for (const k in r.n) tot[k] = (tot[k] || 0) + r.n[k];
   const ph = [0, 1, 2].map(p => l.flatMap(r => r.ph[p])), pa = ph.map(avg), tm = [0, 1, 2, 3].map(p => l.flatMap(r => r.tm[p])), ta = tm.map(avg);
   const errs = l.flatMap(r => r.errs).sort((a, b) => b.loss - a.loss), big = Math.max(...Object.values(tot)), n = l.length;
@@ -216,22 +234,24 @@ function drawReport() {
   if (!fix.length) fix.push([((tot.b || 0) / n).toFixed(1), 'blunders a game. Nothing else stands out yet, so review more games for a clearer picture.']);
 
   const timed = tm.some(t => t.length), clockOn = look.clock && timed;
-  html('rep', `${filt}
-  <div class="kpi"><div class="hot"><b>${pct(avg(l.map(r => r.acc)))}%</b><p>average accuracy. Your opponents played at ${pct(avg(l.map(r => r.opp)))}%.</p></div>
+  html('rep', `${filt}<div class="kpi"><div class="hot"><b>${pct(avg(l.map(r => r.acc)))}%</b><p>average accuracy. Your opponents played at ${pct(avg(l.map(r => r.opp)))}%.</p></div>
     <div><b>${w.a.join(' / ')}</b><p>won, drawn, lost</p>${w.bar}</div>
     <div><b>${((tot.b || 0) / n).toFixed(1)}</b><p>blunders a game, and ${((tot.m || 0) / n).toFixed(1)} mistakes</p></div>
     ${diff != null && same ? `<div><b>${diff > 0 ? '+' : diff < 0 ? '−' : ''}${Math.abs(diff)}</b><p>rating over these games, now ${elo[0].elo}</p></div>` : `<div><b>${(tot.br || 0) + (tot.gr || 0)}</b><p>brilliant or great moves</p></div>`}</div>
   <div class="grid">
     <section class="card w5"><h2>What to fix first</h2><ul class="fix">${fix.slice(0, 3).map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>${errs.length ? `<button class="main" id="pgo">Practise these ${errs.length} positions</button>` : ''}</section>
     <section class="card w7"><h2>Accuracy, game by game</h2><svg id="trend" role="img" aria-label="Accuracy in each game, oldest to newest. The same numbers are in the games list below."></svg><div class="key"><span><i style="background:var(--win)"></i>Won</span><span><i style="background:var(--draw)"></i>Drew</span><span><i style="background:var(--loss)"></i>Lost</span></div></section>
+    <section class="card w5"><h2>Why the mistakes happened</h2>${errs.length ? wl.map(([k, v]) => hbar(WHY[k], 0, 100 * v / wl[0][1], v, '', '', true)).join('') + `<p class="soft" style="margin-top:8px">Mistakes, misses and blunders only: ${errs.length} in ${plural(n, 'game')}.</p>` : '<p class="soft" style="margin-bottom:20px">No mistakes or blunders in these games.</p>'}
+      </section>
+    <section class="card w7"><h2>Openings</h2><table><thead><tr><th>Opening</th><th>Games</th><th class="hide">Results</th><th>Accuracy</th></tr></thead><tbody>${opl.slice(0, 8).map(o => `<tr><td>${esc(o.o)}<small>as ${o.c === 'w' ? 'White' : 'Black'}</small></td><td>${o.l.length}</td><td class="hide">${wdl(o.l).bar}</td><td>${pct(avg(o.l.map(r => r.acc)))}</td></tr>`).join('')}</tbody></table></section>
+  </div>
+  <details id="det" ${detOpen ? 'open' : ''}><summary>More detail</summary><div class="grid">
     <section class="card w5"><h2>Every move, rated</h2>${Object.keys(KIND).map(k => hbar(chip(k) + KIND[k][1], 0, 100 * (tot[k] || 0) / big, tot[k] || 0, KIND[k][3], `${KIND[k][1]}|${DEF[k]}`)).join('')}</section>
-    <section class="card w7"><h2>Why the mistakes happened</h2>${errs.length ? wl.map(([k, v]) => hbar(WHY[k], 0, 100 * v / wl[0][1], v, '', '', true)).join('') + `<p class="soft" style="margin:8px 0 20px">Mistakes, misses and blunders only: ${errs.length} in ${plural(n, 'game')}.</p>` : '<p class="soft" style="margin-bottom:20px">No mistakes or blunders in these games.</p>'}
-      <h2>Accuracy by phase</h2>${PH.map((x, p) => hbar(x, 0, pa[p] ?? 0, pct(pa[p]), '', `${x}|${plural(ph[p].length, 'move')}`, true)).join('')}</section>
+    <section class="card w7"><h2>Accuracy by phase</h2>${PH.map((x, p) => hbar(x, 0, pa[p] ?? 0, pct(pa[p]), '', `${x}|${plural(ph[p].length, 'move')}`, true)).join('')}</section>
     ${clockOn ? '<section class="card w5"><h2>Accuracy by time left</h2>' + TM.map((x, p) => hbar(x, 0, ta[p] ?? 0, tm[p].length ? pct(ta[p]) : '–', '', `${x}|${plural(tm[p].length, 'move')}, book moves left out`, true)).join('') + '<p class="soft" style="margin-top:8px">Share of your starting clock still left when you moved.</p></section>' : ''}
-    <section class="card ${clockOn ? 'w7' : 'w12'}"><h2>Openings</h2><table><thead><tr><th>Opening</th><th>Games</th><th class="hide">Results</th><th>Accuracy</th></tr></thead><tbody>${opl.slice(0, 8).map(o => `<tr><td>${esc(o.o)}<small>as ${o.c === 'w' ? 'White' : 'Black'}</small></td><td>${o.l.length}</td><td class="hide">${wdl(o.l).bar}</td><td>${pct(avg(o.l.map(r => r.acc)))}</td></tr>`).join('')}</tbody></table></section>
     ${timed && !look.clock && look.clockAsk ? '<section class="card w12 extra"><div><h2>Recommended extra: clock analysis</h2><p class="soft">See whether you play worse when your time is running low, and how long you spent on each move.</p></div><button class="main" id="ckon">Turn it on</button><button id="ckno">No thanks</button></section>' : ''}
-    <section class="card w12"><h2>Games</h2><div class="gl">${l.map(r => { const k = r.res === 1 ? 'w' : r.res === 0 ? 'l' : 'd'; return `<button data-g="${R.rows.indexOf(r)}"><i class="${k}"></i><span class="r"><b>${{ w: 'Won', l: 'Lost', d: r.res == null ? 'Unfinished' : 'Drew' }[k]}</b> <span class="soft">as ${r.c === 'w' ? 'White' : 'Black'}</span></span><span class="o">${esc(r.vs)}${r.velo ? ` (${r.velo})` : ''}<small>${esc(r.g.opening || 'Unknown opening')}</small></span><span class="ks">${['br', 'gr', 'm', 'x', 'b'].filter(x => r.n[x]).map(x => chip(x) + r.n[x]).join(' ')}</span><span class="t soft">${day(r.g.h.Date)}<small>${speed(r.g)}</small></span><span class="a">${pct(r.acc)}</span></button>`; }).join('')}</div></section>
-  </div>`);
+  </div></details>`);
+  $('det').ontoggle = e => { detOpen = e.target.open; };
   if ($('pgo')) $('pgo').onclick = () => { finishReport(); P = null; pfilter = 'all'; startPractice(errs.map(puzzle)); view('practice'); };
   if ($('ckon')) { $('ckon').onclick = () => setClock(true); $('ckno').onclick = () => { look.clockAsk = false; setClock(false); }; }
   drawTrend(l);
@@ -248,64 +268,152 @@ function drawTrend(rows) {
 }
 $('rep').onclick = e => {
   const f = e.target.closest('[data-f]')?.dataset.f; if (f) { const [k, v] = f.split(':'); F[k] = v; drawReport(); return; }
-  const g = e.target.closest('[data-g]')?.dataset.g; if (g != null) { gi = +g; showGame(R.rows[gi].g); }
+  const g = e.target.closest('[data-g]')?.dataset.g; if (g != null) showGame(R.rows[+g].g, R.rows[+g].c);
 };
+function insights(n) {
+  const my = ++rrun; R = { who: low(S.name), name: S.name, rows: [], skipped: 0 }; F = { c: 'all', r: 'all' }; say(''); drawReport(); run(S.pgns.slice(0, n), my);
+}
 async function showReport() {
-  if (R) return R.rows.length && drawReport();
-  const s = store.get('report', null), all = store.get('games', []), l = (s?.ids || []).map(id => all.find(g => g.id === id)?.pgn).filter(Boolean);
-  if (!l.length) { html('rep', '<div class="empty"><i style="background-image:url(pieces/bk.svg)"></i><h2>No report yet</h2><p>Search for your username and your report will appear here.</p><a class="btn main" href="#home">Find my games</a></div>'); return; }
-  const my = ++rrun; R = { ...s, name: s.name || s.who, where: s.where ?? store.get('site', 'c'), n: s.n || 10, tc: s.tc || 'all', rows: [], skipped: 0 };
-  await run(l, my);
+  if (R?.rows.length || !$('rprog').hidden) return drawReport();
+  drawHead();
+  if (S?.pgns.length) {
+    const n = Math.min(10, S.pgns.length);
+    html('rep', `<div class="empty"><i style="background-image:url(pieces/wq.svg)"></i><h2>Find the pattern in your mistakes</h2><p>Stockfish reviews your last ${plural(n, 'game')} together and picks out what's costing you most. It takes a minute or two.</p><button class="main" id="goin">Review my last ${plural(n, 'game')}</button></div>`);
+    $('goin').onclick = () => insights(n); return;
+  }
+  if (S?.busy) { html('rep', '<p class="soft">Finding your games…</p>'); return; }
+  html('rep', '<div class="empty"><i style="background-image:url(pieces/wq.svg)"></i><h2>Pick a player first</h2><p>Type your username and your games will appear, then come back here.</p><a class="btn main" href="#home">Find my games</a></div>');
 }
 
-/* ---------- the review board ---------- */
-let G = null, gi = -1, ply = 0, line = [], grun = 0, tab = 'moves', live = null, liveKey = '', liveLines = null, failed = '', playing = 0;
+/* ---------- reviewing one game ---------- */
+// Steps: load (Stockfish working), sum (the summary), step (move by move), end
+let G = null, me = null, gi = -1, mode = 'load', ply = 0, line = [], best = null, retry = null, grun = 0, eng = false, live = null, liveKey = '', liveLines = null, failed = '', playing = 0;
 const bd = new Board($('board'), { onMove: play });
-onEngineFail.call = m => { failed = m; busy('', null); say(m + '. Reload the page, or try an up-to-date browser.'); if (G) drawCoach(); };
+onEngineFail.call = m => { failed = m; busy('', null); say(m + '. Reload the page, or try an up-to-date browser.'); if (G) drawSay(); };
 const fenNow = () => line.length ? line.at(-1).after : G.fens[ply];
-function openPgn(pgn, p = 0, go = true) { const g = parse(pgn); gi = -1; restore(g, 0); showGame(g, p, go); }
-function showGame(g, p = 0, go = true) {
-  const my = ++grun; live?.stop(); stopPlay(); G = g; line = []; liveKey = ''; liveLines = null; ply = Math.min(p, g.moves.length);
-  const me = R?.rows[gi]?.g === g ? R.rows[gi].c : low(g.h.Black) === low(store.get('user', '')) ? 'b' : 'w'; bd.flipped = me === 'b';
-  store.set('open', { pgn: g.pgn, ply });
-  if (go) view('review'); render(true);
-  if (done(g)) { $('gprog').hidden = true; return; }
-  let q = false; $('gprog').hidden = false;
-  analyse(g, depth(), () => my === grun, true, (a, b) => { $('gprog').firstElementChild.style.width = 100 * a / b + '%'; if (!q) { q = true; setTimeout(() => { q = false; if (my === grun) render(); }, 120); } })
-    .then(ok => { if (ok) { save(g); $('gprog').hidden = true; render(true); } });
+function openAt(i) { gi = i; const g = parse2(S.pgns[i]); if (!g) return; showGame(g, low(g.h.Black) === low(S.name) ? 'b' : 'w'); }
+function parse2(p) { try { return parse(p); } catch { S.msg = "That game can't be reviewed. It may be a variant, or have no moves."; drawHome(); return null; } }
+function openPgn(pgn, go = true) { const g = parse(pgn), u = low(store.get('user', '')); gi = -1; showGame(g, u && low(g.h.Black) === u ? 'b' : u && low(g.h.White) === u ? 'w' : null, go); }
+function showGame(g, c = null, go = true) {
+  const my = ++grun; live?.stop(); stopPlay(); G = g; me = c; line = []; best = retry = null; liveKey = ''; liveLines = null; ply = 0; failed = '';
+  if (S && gi < 0) gi = S.pgns.indexOf(g.pgn);
+  bd.flipped = me === 'b'; store.set('open', { pgn: g.pgn });
+  if (restore(g, 0)) { ply = g.moves.length; setMode('sum'); if (go) view('review'); return; }
+  setMode('load'); if (go) view('review');
+  let shownAt = 0;
+  analyse(g, depth(), () => my === grun, true, (a, b) => {
+    const f = a / b; if ($('lbar')) { $('lbar').style.width = f * 100 + '%'; $('lpct').textContent = Math.round(f * 100) + '%'; }
+    if (Date.now() - shownAt > 160 && mode === 'load') { shownAt = Date.now(); ply = Math.round(f * g.moves.length); drawTop(); } // play through the game while it works
+  }).then(ok => { if (!ok) return; save(g); keepMistakes(g); ply = g.moves.length; setMode('sum'); });
 }
+// Your mistakes from any reviewed game become practice positions
+function keepMistakes(g) {
+  if (!me || !S || low(S.name) !== low(me === 'w' ? g.h.White : g.h.Black)) return;
+  const old = store.get('puz', []), seen = new Set(old.map(p => p.id)), add = summary(g, me).errs.filter(e => !seen.has(e.g.id + ':' + e.i)).map(e => ({ ...puzzle(e), who: low(S.name) }));
+  store.set('puz', [...add, ...old].slice(0, 400)); badge();
+}
+const mineErrs = () => done(G) ? G.moves.map((_, k) => k + 1).filter(i => (!me || G.moves[i - 1].color === me) && ERR.includes(judge(G, i).kind) && judge(G, i).kind !== 'i') : [];
+const label = (g, i) => { const m = g.moves[i - 1], n = m.before.split(' ')[5]; return `${n}${m.color === 'w' ? '.' : '…'} ${m.san}`; };
+const btn = (a, t, c = '') => `<button data-a="${a}" class="${c}">${t}</button>`;
+const bubble = h => `<div class="say"><span class="pony"></span><div class="bub" aria-live="polite">${h}</div></div>`;
+const GRAPH = '<svg id="graph" role="img" aria-label="Evaluation over the game. Click to jump to a move."></svg>';
+
+function setMode(m) {
+  mode = m; if (m !== 'step') { line = []; best = retry = null; stopPlay(); }
+  $('review').dataset.mode = m;
+  const b = $('pbody'), f = $('pfoot');
+  if (m === 'load') { b.innerHTML = `<div class="load"><b id="lpct">0%</b><h2>Reviewing your game</h2><p class="soft">Stockfish is checking every move.</p><div class="track"><u id="lbar"></u></div></div>`; f.innerHTML = ''; }
+  if (m === 'sum') { b.innerHTML = bubble(sumText()) + GRAPH + table(); f.innerHTML = btn('start', 'Start review', 'main wide'); }
+  if (m === 'step') {
+    b.innerHTML = `<div id="say"></div>${GRAPH}<div class="mv" id="mv"></div><div id="eng"></div>`;
+    f.innerHTML = `<button data-a="first" aria-label="Start of game">«</button><button data-a="prev" aria-label="Previous move">‹</button><button data-a="play" id="play" aria-label="Play through the game"></button><button data-a="next" id="next" class="main">Next</button>`;
+  }
+  if (m === 'end') {
+    const n = mineErrs().length, more = S && gi >= 0 && gi < S.pgns.length - 1;
+    b.innerHTML = bubble(n ? `<h2>That's the whole game</h2><p>${me ? 'You' : 'The players'} had ${plural(n, 'costly move')}. Have another go at ${n === 1 ? 'it' : 'them'} while it's fresh.</p>` : `<h2>That's the whole game</h2><p>No mistakes or blunders to go back to. Nicely played.</p>`) + GRAPH + `<div class="ends">${n ? btn('redo', `Retry ${plural(n, 'mistake')}`, 'main') : ''}${more ? btn('nextgame', 'Review the next game', n ? '' : 'main') : ''}${btn('sum', 'Back to the summary')}${btn('games', 'All games')}<button data-a="copy" id="copy" class="link">Copy the game with ratings (PGN)</button></div>`; f.innerHTML = '';
+  }
+  render(true);
+}
+function sumText() {
+  const w = accuracy(G, 'w'), b = accuracy(G, 'b'), errs = G.moves.map((_, k) => ({ i: k + 1, l: judge(G, k + 1).loss })).sort((x, y) => y.l - x.l)[0], turn = errs?.l >= 10 ? ` The biggest turning point was <button class="in" data-p="${errs.i}">${esc(label(G, errs.i))}</button>.` : ' It was a steady game with no big swings.';
+  if (!me) return `<h2>${esc(G.opening || 'Game review')}</h2><p>White played at ${pct(w)}% accuracy and Black at ${pct(b)}%.${turn}</p>`;
+  const r = resOf(G.h, me), a = me === 'w' ? w : b, o = me === 'w' ? b : w, vs = esc((me === 'w' ? G.h.Black : G.h.White) || 'your opponent');
+  const t = r === 1 ? (a >= 90 ? 'A clean win' : a >= o ? 'A deserved win' : 'You got away with one') : r === 0 ? (a > o ? 'Unlucky, you played the better moves' : a >= 85 ? 'A good fight' : 'One to learn from') : r === .5 ? 'An even game' : 'Here is your game';
+  return `<h2>${t}</h2><p>You played at ${pct(a)}% accuracy against ${vs}, who managed ${pct(o)}%.${turn}</p>`;
+}
+function table() {
+  const c = { w: {}, b: {} }; G.moves.forEach((m, k) => (c[m.color][judge(G, k + 1).kind] ||= []).push(k + 1));
+  const L = me === 'b' ? 'b' : 'w', Rr = L === 'w' ? 'b' : 'w', nm = x => esc((x === 'w' ? G.h.White : G.h.Black) || (x === 'w' ? 'White' : 'Black'));
+  const n = (x, k) => c[x][k] ? `<button data-j="${c[x][k]}" style="color:var(--k-${k})" aria-label="${nm(x)}: ${plural(c[x][k].length, KIND[k][0])}, show">${c[x][k].length}</button>` : '<span class="z">0</span>';
+  return `<div class="tb"><div class="hd2"><span><b>${nm(L)}</b><em class="${L}">${pct(accuracy(G, L))}</em></span><small>Accuracy</small><span><b>${nm(Rr)}</b><em class="${Rr}">${pct(accuracy(G, Rr))}</em></span></div>${Object.keys(KIND).map(k => `<div class="rw" data-tip="${KIND[k][0]}|${DEF[k]}">${n(L, k)}<span>${chip(k)}${KIND[k][1]}</span>${n(Rr, k)}</div>`).join('')}</div>`;
+}
+
+/* moving through the game */
 function goto(p, quiet) {
-  if (!G) return; const was = ply + line.length; line = []; ply = Math.max(0, Math.min(G.moves.length, p)); store.set('open', { pgn: G.pgn, ply });
-  if (!quiet && ply && ply !== was) sound(G.moves[ply - 1].captured); render(true);
+  if (!G) return; const was = ply; line = []; best = retry = null; ply = Math.max(0, Math.min(G.moves.length, p));
+  if (!quiet && ply && ply !== was) sound(G.moves[ply - 1].captured);
+  if (mode !== 'step') setMode('step'); else render(true);
 }
-const fwd = () => { if (!line.length) goto(ply + 1); };
-const bwd = () => { if (line.length) { line.pop(); render(); } else goto(ply - 1, true); };
-function play(m) { sound(m.captured); if (!line.length && G.moves[ply]?.lan === m.lan) return goto(ply + 1, true); line.push(m); render(); }
-function stopPlay() { clearInterval(playing); playing = 0; $('play').classList.remove('on'); $('play').setAttribute('aria-label', 'Play through the game'); }
-function togglePlay() { if (playing) return stopPlay(); if (ply >= G.moves.length) goto(0, true); $('play').classList.add('on'); $('play').setAttribute('aria-label', 'Pause'); playing = setInterval(() => { if (ply >= G.moves.length || line.length) stopPlay(); else fwd(); }, 1100); }
+function next() {
+  if (mode === 'sum') return goto(0, true);
+  if (best) { if (best.k < best.ms.length) { best.k++; line = best.ms.slice(0, best.k); sound(line.at(-1).captured); return render(); } return goto(best.i, true); }
+  if (retry) return retryNext();
+  if (line.length) return goto(ply, true);
+  if (ply >= G.moves.length) return setMode('end');
+  goto(ply + 1);
+}
+function prev() {
+  if (best) { if (best.k > 1) { best.k--; line = best.ms.slice(0, best.k); return render(); } return goto(best.i, true); }
+  if (retry) return goto(retry.i, true);
+  if (line.length) { line.pop(); return render(); }
+  goto(ply - 1, true);
+}
+function showBest(i) { stopPlay(); const q = retry?.q; best = { i, ms: sanLine(G.fens[i - 1], G.ev[i - 1].p), k: 1 }; retry = null; if (!best.ms.length) { best = null; return; } best.q = q; ply = i - 1; line = [best.ms[0]]; sound(line[0].captured); render(); }
+function startRetry(i, q = null) { stopPlay(); if (mode !== 'step') setMode('step'); best = null; line = []; retry = { i, q, msg: '', state: 'ask' }; ply = i - 1; render(true); }
+function retryNext() { const { i, q } = retry; if (q) { const n = q[q.indexOf(i) + 1]; if (n) return startRetry(n, q); retry = null; return setMode('end'); } goto(Math.min(G.moves.length, i + 1), true); }
+async function play(m) {
+  if (mode !== 'step') return m.lan === G.moves[ply]?.lan ? goto(ply + 1) : (setMode('step'), line.push(m), render());
+  sound(m.captured);
+  if (retry) return tryMove(m);
+  if (best) { line = best.ms.slice(0, best.k); best = null; }
+  if (!line.length && G.moves[ply]?.lan === m.lan) return goto(ply + 1, true);
+  line.push(m); render();
+}
+async function tryMove(m) {
+  const r = retry, a = G.ev[r.i - 1], s = m.color === 'w' ? 1 : -1; if (r.state !== 'ask') return render();
+  const yes = t => { line = [m]; r.state = 'ok'; r.msg = t; render(); };
+  if (m.lan === a.p[0]) return yes(`${esc(m.san)} is the best move.`);
+  if (m.lan === G.moves[r.i - 1].lan) { r.msg = "That's the move from the game. Try something else."; return render(); }
+  line = [m]; r.state = 'wait'; r.msg = `Checking ${esc(m.san)}…`; render();
+  let e = terminal(m.after);
+  if (!e) { live ||= new Engine(x => onEngineFail.call('Stockfish could not start: ' + x)); const l = await live.search('fen ' + m.after, 'depth 14 movetime 3000'); if (retry !== r) return; e = l?.[0] && white(l[0], m.after.split(' ')[1]); }
+  if (e && s * (win(a) - win(e)) < 5) return yes(`${esc(m.san)} works too.`);
+  line = []; r.state = 'ask'; r.msg = e ? `${esc(m.san)} isn't it. Try again.` : 'That check was interrupted. Try again.'; render();
+}
+function stopPlay() { clearInterval(playing); playing = 0; $('play')?.classList.remove('on'); }
+function togglePlay() { if (playing) return stopPlay(); if (mode !== 'step') setMode('step'); if (ply >= G.moves.length) goto(0, true); $('play').classList.add('on'); playing = setInterval(() => { if (ply >= G.moves.length || line.length || retry) stopPlay(); else goto(ply + 1); }, 1100); }
 const KEYS = ['br', 'gr', 'm', 'x', 'b'];
 function nextKey() { if (!done(G)) return; const l = G.moves.map((_, k) => k + 1).filter(i => KEYS.includes(judge(G, i).kind)); if (l.length) goto(l.find(i => i > ply) ?? l[0]); }
+
+/* drawing */
 const pvs = {};
 function pvHtml(key, from, pre, fen, ucis, head) {
   const ms = sanLine(fen, ucis); pvs[key] = { from, pre, ms };
   return `<div class="pv"><b>${head}</b>${ms.map((m, i) => { const [, t, , , , n] = m.before.split(' '); return `<button data-pv="${key}" data-n="${i + 1}">${t === 'w' ? n + '. ' : i ? '' : n + '… '}${esc(m.san)}</button>`; }).join('')}</div>`;
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-pv]'); if (!b) return; const v = pvs[b.dataset.pv]; stopPlay(); ply = v.from; line = [...v.pre, ...v.ms.slice(0, +b.dataset.n)]; sound(line.at(-1).captured); render(); });
-const label = (g, i) => { const m = g.moves[i - 1], n = m.before.split(' ')[5]; return `${n}${m.color === 'w' ? '.' : '…'} ${m.san}`; };
-const evalNow = () => line.length ? terminal(fenNow()) || (liveLines?.[0] && white(liveLines[0], fenNow().split(' ')[1])) : G.ev[ply];
-
+const evalNow = () => best ? G.ev[best.i - 1] : line.length ? terminal(fenNow()) || (liveLines?.[0] && white(liveLines[0], fenNow().split(' ')[1])) : G.ev[ply];
 function render(scroll) {
-  if (!G || at !== 'review') return;
-  const j = !line.length && ply ? judge(G, ply) : null;
+  if (!G) return;
   if (liveKey !== posCmd(G, ply, line)) liveLines = null;
-  drawTop(j); drawCoach(); drawGraph(); drawTab(scroll); drawLive();
-  $('prev').disabled = $('first').disabled = !ply && !line.length; $('next').disabled = $('last').disabled = ply === G.moves.length || !!line.length; $('key').disabled = !done(G);
+  drawTop(); drawGraph();
+  if (mode === 'step') { drawSay(); drawMv(scroll); drawLive(); $('next').textContent = best ? (best.k < best.ms.length ? 'Next' : 'Back to the game') : retry ? (retry.state === 'ok' ? 'Next' : 'Skip') : line.length ? 'Back to the game' : ply >= G.moves.length ? 'Finish' : 'Next'; }
 }
-function drawTop(j = !line.length && ply ? judge(G, ply) : null) {
-  bd.set({ fen: fenNow(), last: line.at(-1) || G.moves[ply - 1], kind: j?.kind, best: line.length ? liveLines?.[0]?.p[0] : j && j.loss > 0 && j.kind !== 'book' ? G.ev[ply - 1].p?.[0] : null });
+function drawTop() {
+  const j = mode === 'step' && !line.length && !retry && ply ? judge(G, ply) : null;
+  bd.set({ fen: fenNow(), last: line.at(-1) || G.moves[ply - 1], kind: j?.kind || (best && best.k === 1 ? 'best' : retry?.state === 'ok' ? 'best' : null), locked: mode === 'load' || (retry && retry.state !== 'ask') });
   const e = evalNow(), b = $('bar');
   if (e) { b.classList.toggle('flip', bd.flipped); b.children[0].style.height = win(e) + '%'; const wl = win(e) >= 50; b.children[1].textContent = show(e).replace(/^[+-]/, ''); b.children[1].className = `${wl === bd.flipped ? 'up' : ''} ${wl ? '' : 'inv'}`; b.setAttribute('aria-label', 'Evaluation ' + show(e)); }
-  const board = new Chess(fenNow()).board().flat().filter(Boolean), full = { p: 8, n: 2, b: 2, r: 2, q: 1 }, cnt = { w: {}, b: {} }; for (const p of board) cnt[p.color][p.type] = (cnt[p.color][p.type] || 0) + 1;
+  const pcs = new Chess(fenNow()).board().flat().filter(Boolean), full = { p: 8, n: 2, b: 2, r: 2, q: 1 }, cnt = { w: {}, b: {} }; for (const p of pcs) cnt[p.color][p.type] = (cnt[p.color][p.type] || 0) + 1;
   const mat = c => Object.keys(full).reduce((a, k) => a + V[k] * (cnt[c][k] || 0), 0);
   for (const [id, c] of [['pTop', bd.flipped ? 'w' : 'b'], ['pBot', bd.flipped ? 'b' : 'w']]) {
     const o = c === 'w' ? 'b' : 'w', n = c === 'w' ? G.h.White : G.h.Black, el = c === 'w' ? G.h.WhiteElo : G.h.BlackElo, d = mat(c) - mat(o);
@@ -313,77 +421,59 @@ function drawTop(j = !line.length && ply ? judge(G, ply) : null) {
     let t = null; if (look.clock) for (let i = ply; i > 0; i--) if (G.moves[i - 1].color === c && G.clk[i] != null) { t = G.clk[i]; break; } if (look.clock && t == null && G.clk.length && G.base) t = G.base;
     html(id, `<b>${esc(n || (c === 'w' ? 'White' : 'Black'))}</b>${el && el !== '?' ? `<span class="soft">${esc(el)}</span>` : ''}<span class="cp">${took}${d > 0 ? `<em>+${d}</em>` : ''}</span>${t != null ? `<span class="ck2">${clock(t)}</span>` : ''}`);
   }
-  const h = G.h, rows = R?.rows.length && gi >= 0;
-  html('ghead', `<b>${esc(h.White || 'White')} ${esc((h.Result || '').replace('1/2-1/2', '½–½').replace('-', '–'))} ${esc(h.Black || 'Black')}</b><span class="soft">${esc([G.opening, day(h.Date) || (h.Date || '').slice(0, 4), done(G) ? '' : 'reviewing…'].filter(Boolean).join(', '))}</span>`);
-  $('gprev').style.visibility = $('gnext').style.visibility = rows ? '' : 'hidden'; if (rows) { $('gprev').disabled = gi <= 0; $('gnext').disabled = gi >= R.rows.length - 1; }
 }
-function drawCoach() {
-  let t; const e = evalNow();
+function drawSay() {
+  const el = $('say'); if (!el) return; let t;
+  const e = evalNow(), top = (k, a, b) => `<h2>${k ? chip(k) : ''}<span>${a}</span><em>${b || ''}</em></h2>`;
   if (failed) t = `<h2>Engine problem</h2><p>${esc(failed)}. Reload the page, or try an up-to-date browser.</p>`;
-  else if (line.length) t = `<h2>Your own line<span>${show(e) || '…'}</span></h2><p>${line.map(m => esc(m.san)).join(' ')}</p><p style="margin-top:10px"><button id="ret">Back to the game</button></p>`;
-  else if (!ply) t = `<h2>${esc(G.opening || 'Starting position')}</h2><p class="soft">Press play, step through the moves, or jump straight to the key moments. You can move the pieces to try your own ideas.</p>`;
+  else if (best) {
+    const m = best.ms[0];
+    t = top('best', best.k === 1 ? `${esc(m.san)} was best` : esc(line.at(-1).san), show(e)) + `<p>${best.k === 1 ? `Instead of ${esc(G.moves[best.i - 1].san)}. Press Next to see how it could have gone.` : 'How the game could have continued.'}</p><div class="acts2">${best.q ? btn('nextq', best.q.indexOf(best.i) < best.q.length - 1 ? 'Next mistake' : 'Finish') : btn('back', 'Back to the game')}</div>`;
+  } else if (retry) {
+    const m = G.moves[retry.i - 1];
+    t = retry.state === 'ok' ? top('best', 'Correct') + `<p>${retry.msg}</p>` : top(judge(G, retry.i).kind, 'Find a better move') + `<p>${retry.msg || `${esc(m.san)} was ${KIND[judge(G, retry.i).kind][0] === 'Miss' ? 'a missed chance' : 'a ' + KIND[judge(G, retry.i).kind][0].toLowerCase()}. What should ${m.color === me ? 'you' : m.color === 'w' ? 'White' : 'Black'} play?`}</p><div class="acts2">${btn('best', 'Show the answer')}</div>`;
+  } else if (line.length) t = top('', 'Your idea', show(e) || '…') + `<p>${line.map(m => esc(m.san)).join(' ')}</p>`;
+  else if (!ply) t = top('', esc(G.opening || 'The start of the game')) + '<p>Press Next to go through the moves.</p>';
   else {
-    const j = judge(G, ply), m = G.moves[ply - 1];
-    if (!j) t = `<h2>${esc(label(G, ply))}</h2><p class="soft">Stockfish hasn't reached this move yet…</p>`;
-    else {
-      const a = G.ev[ply - 1], b = G.ev[ply], s = m.color === 'w', who = s ? 'White' : 'Black', pc = x => Math.round(s ? win(x) : 100 - win(x)) + '%', err = ERR.includes(j.kind);
-      t = `<h2>${chip(j.kind)}${esc(label(G, ply))}<span>${show(b)}</span></h2><p>`;
-      if (b.t) t += 'Checkmate.';
-      else if (j.kind === 'book') t += `Book move${G.opening ? `. This is the ${esc(G.opening)}` : ''}.`;
-      else if (j.kind === 'br') t += 'Brilliant. It gives up material, and it works.';
-      else if (j.kind === 'gr') t += `Great find. This is the only move that keeps ${who}'s position this good; the next best was ${show(a.s)}.`;
-      else if (j.kind === 'best') t += 'The best move. Stockfish would play this too.';
-      else if (err) t += `<b>${KIND[j.kind][0]}.</b> ${esc(why(G, ply).t)} ${who}'s winning chances went from ${pc(a)} to ${pc(b)}.`;
-      else t += j.kind === 'ex' ? 'Excellent. Practically as good as the best move.' : 'Good, though there was something slightly better.';
-      if (look.clock && G.spent[ply] != null && err && (G.spent[ply] < 2 || G.spent[ply] > G.base * .15)) t += ` Played in ${G.spent[ply] < 10 ? G.spent[ply].toFixed(1) : Math.round(G.spent[ply])} seconds.`;
-      t += '</p>'; if (j.loss > 0 && !b.t && j.kind !== 'book') t += pvHtml('best', ply - 1, [], G.fens[ply - 1], a.p?.slice(0, 5), 'Better');
-      if (err && b.p) t += pvHtml('pun', ply, [], G.fens[ply], b.p.slice(0, 5), 'Reply');
-    }
+    const j = judge(G, ply), m = G.moves[ply - 1], a = G.ev[ply - 1], b = G.ev[ply], s = m.color === 'w', you = m.color === me, who = you ? 'You' : s ? 'White' : 'Black', err = ERR.includes(j.kind), k = KIND[j.kind][0].toLowerCase();
+    const is = { br: 'is brilliant', gr: 'is a great move', best: 'is best', ex: 'is excellent', good: 'is good', book: 'is a book move', i: 'is an inaccuracy', m: 'is a mistake', x: 'is a miss', b: 'is a blunder' }[j.kind];
+    t = top(j.kind, `${esc(m.san)} ${is}`, show(b));
+    let p = b.t ? 'Checkmate.' : j.kind === 'book' ? (G.opening ? `This is the ${esc(G.opening)}.` : 'Known opening theory.') : j.kind === 'br' ? `${who} gave up material, and it works.` : j.kind === 'gr' ? 'The only move that keeps the position this good.' : j.kind === 'best' ? `${you ? 'You' : 'They'} found the strongest move here.` : j.kind === 'ex' ? 'Practically as strong as the best move.' : j.kind === 'good' ? 'Solid, though there was something slightly better.' : j.kind === 'i' ? 'There was a better option here.' : esc(why(G, ply).t);
+    if (look.clock && err && G.spent[ply] != null && (G.spent[ply] < 2 || G.spent[ply] > G.base * .15)) p += ` Played in ${G.spent[ply] < 10 ? G.spent[ply].toFixed(1) : Math.round(G.spent[ply])} seconds.`;
+    t += `<p>${p}</p>` + (j.loss > 0 && !b.t && j.kind !== 'book' && a.p?.length ? `<div class="acts2">${btn('best', 'Show best move')}${err && j.kind !== 'i' ? btn('retry', 'Retry') : ''}</div>` : '');
   }
-  html('coach', t); if ($('ret')) $('ret').onclick = () => goto(ply, true);
+  el.innerHTML = bubble(t);
+}
+function drawMv(scroll) {
+  const el = $('mv'); let h = '';
+  G.moves.forEach((m, k) => {
+    const i = k + 1, n = m.before.split(' ')[5], j = judge(G, i); if (m.color === 'w') h += `<span>${n}.</span>`; else if (!k) h += `<span>${n}.</span><i></i>`;
+    h += `<button data-p="${i}" class="${i === ply && !line.length ? 'on' : ''}">${esc(m.san)}${j && !['ex', 'good', 'book', 'best'].includes(j.kind) ? chip(j.kind) : ''}${look.clock && G.spent[i] != null ? `<small>${G.spent[i] < 10 ? G.spent[i].toFixed(1) : Math.round(G.spent[i])}s</small>` : ''}</button>`;
+  });
+  const y = el.scrollTop; el.innerHTML = h; el.scrollTop = y;
+  const on = el.querySelector('.on'); if (scroll) el.scrollTop = on ? on.offsetTop - el.offsetTop - el.clientHeight / 2 + 18 : 0;
+  if (!$('eng').firstChild) $('eng').innerHTML = `<button data-a="eng" class="link" aria-expanded="${eng}">${eng ? 'Hide' : 'Show'} engine lines</button><div id="lines"></div>`;
 }
 function drawGraph() {
-  if (!G || at !== 'review') return;
-  const el = $('graph'), W = el.clientWidth || 400, H = 88, n = G.moves.length, X = i => i / n * W, Y = e => H - win(e) / 100 * H, pts = G.ev.map((e, i) => e && [X(i), Y(e)]).filter(Boolean);
+  const el = $('graph'); if (!G || !el) return;
+  const W = el.clientWidth || 400, H = 84, n = G.moves.length, X = i => i / n * W, Y = e => H - win(e) / 100 * H, pts = G.ev.map((e, i) => e && [X(i), Y(e)]).filter(Boolean);
   el.setAttribute('viewBox', `0 0 ${W} ${H}`);
   el.innerHTML = (pts.length > 1 ? `<path fill="#f7f5ee" d="M${pts[0][0]} ${H}${pts.map(p => 'L' + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('')}L${pts.at(-1)[0]} ${H}Z"/>` : '') +
-    `<line x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#8a9a9b" stroke-dasharray="3 4"/><line x1="${X(ply)}" x2="${X(ply)}" y2="${H}" stroke="#ff6a43" stroke-width="3"/>` +
+    `<line x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#8a9a9b" stroke-dasharray="3 4"/>${mode === 'step' ? `<line x1="${X(ply)}" x2="${X(ply)}" y2="${H}" stroke="#ff6a43" stroke-width="3"/>` : ''}` +
     G.moves.map((_, k) => { const j = judge(G, k + 1); return j && KEYS.includes(j.kind) ? `<circle cx="${Math.max(6, Math.min(W - 6, X(k + 1)))}" cy="${Math.max(7, Math.min(H - 7, Y(G.ev[k + 1])))}" r="5" fill="${KIND[j.kind][3]}" stroke="#fff" stroke-width="1.5"/>` : ''; }).join('');
 }
-$('graph').onclick = e => { const r = $('graph').getBoundingClientRect(); goto(Math.round((e.clientX - r.left) / r.width * G.moves.length)); };
-function drawTab(scroll) {
-  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.t === tab);
-  const el = $('tab');
-  if (tab === 'moves') {
-    let h = '<div class="mv">';
-    G.moves.forEach((m, k) => {
-      const i = k + 1, n = m.before.split(' ')[5], j = judge(G, i); if (m.color === 'w') h += `<span>${n}.</span>`; else if (!k) h += `<span>${n}.</span><i></i>`;
-      h += `<button data-p="${i}" class="${i === ply ? 'on' : ''}">${esc(m.san)}${j ? chip(j.kind) : ''}${look.clock && G.spent[i] != null ? `<small>${G.spent[i] < 10 ? G.spent[i].toFixed(1) : Math.round(G.spent[i])}s</small>` : ''}</button>`;
-    });
-    const y = el.scrollTop; el.innerHTML = h + '</div>'; el.scrollTop = y;
-    const on = el.querySelector('.on'); if (scroll) el.scrollTop = on ? on.offsetTop - el.offsetTop - el.clientHeight / 2 + 18 : 0;
-  } else if (tab === 'sum') {
-    if (!done(G)) { el.innerHTML = '<p class="soft">Ready when the review finishes.</p>'; return; }
-    const c = { w: {}, b: {} }; G.moves.forEach((m, k) => (c[m.color][judge(G, k + 1).kind] ||= []).push(k + 1));
-    el.innerHTML = `<div class="cnt"><span></span><b class="n">White</b><b class="n">Black</b><span>Accuracy</span><b class="n big2">${pct(accuracy(G, 'w'))}</b><b class="n big2">${pct(accuracy(G, 'b'))}</b>` +
-      Object.keys(KIND).map(k => `<span>${chip(k)}${KIND[k][1]}</span>` + ['w', 'b'].map(x => c[x][k] ? `<button data-j="${c[x][k]}" aria-label="${plural(c[x][k].length, KIND[k][0])}, show next">${c[x][k].length}</button>` : '<span class="n z">0</span>').join('')).join('') + '</div><p style="margin-top:12px"><button id="copy">Copy PGN with ratings</button></p>';
-    $('copy').onclick = copyPgn;
-  } else if (!el.querySelector('#lines')) el.innerHTML = '<div id="lines"></div>';
-}
-$('tab').onclick = e => { const p = e.target.closest('[data-p]')?.dataset.p, j = e.target.closest('[data-j]')?.dataset.j?.split(',').map(Number); if (p) goto(+p); else if (j) goto(j.find(i => i > ply) ?? j[0]); };
-document.querySelector('.tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; $('tab').innerHTML = ''; drawTab(true); drawLive(); } };
 function drawLive() {
-  const box = $('lines'), want = done(G) && at === 'review' && (tab === 'eng' || line.length);
-  if (!want) { if (liveKey) live?.stop(); liveKey = ''; if (box) box.innerHTML = '<p class="soft">Starts when the review finishes.</p>'; return; }
+  const box = $('lines'), want = done(G) && at === 'review' && mode === 'step' && !best && !retry && (eng || line.length);
+  if (!want) { if (liveKey) live?.stop(); liveKey = ''; if (box) box.innerHTML = ''; return; }
   const fen = fenNow(), pos = posCmd(G, ply, line);
   if (terminal(fen)) { live?.stop(); liveKey = ''; if (box) box.innerHTML = '<p class="soft">The game is over here.</p>'; return; }
   const paint = () => {
-    const box = $('lines'); if (!box) return; const turn = fen.split(' ')[1], pre = [...line], from = ply;
-    box.innerHTML = liveLines ? liveLines.filter(Boolean).map((l, i) => pvHtml('l' + i, from, pre, fen, l.p.slice(0, 8), show(white(l, turn)))).join('') + `<p class="soft" style="margin-top:8px">Depth ${liveLines[0]?.d ?? ''}. Click a move to play it out.</p>` : '<p class="soft">Thinking…</p>';
+    const box = $('lines'); if (!box || !eng) { if (box) box.innerHTML = ''; return; } const turn = fen.split(' ')[1], pre = [...line], from = ply;
+    box.innerHTML = liveLines ? liveLines.filter(Boolean).map((l, i) => pvHtml('l' + i, from, pre, fen, l.p.slice(0, 6), show(white(l, turn)))).join('') + `<p class="soft" style="margin-top:8px">Depth ${liveLines[0]?.d ?? ''}. Click a move to play it out.</p>` : '<p class="soft">Thinking…</p>';
   };
   if (pos === liveKey) return paint();
   liveKey = pos; liveLines = null; paint(); live ||= new Engine(m => onEngineFail.call('Stockfish could not start: ' + m)); let t = 0;
-  const upd = (l, force) => { if (liveKey !== pos || (!force && Date.now() - t < 250)) return; t = Date.now(); liveLines = l.map(x => ({ ...x })); paint(); if (line.length) { drawTop(null); if ($('coach').querySelector('h2 span')) $('coach').querySelector('h2 span').textContent = show(evalNow()); } };
+  const upd = (l, force) => { if (liveKey !== pos || (!force && Date.now() - t < 250)) return; t = Date.now(); liveLines = l.map(x => ({ ...x })); paint(); if (line.length) { drawTop(); const x = $('say')?.querySelector('h2 em'); if (x) x.textContent = show(evalNow()); } };
   live.search(pos, 'depth 22 movetime 10000', 3, l => upd(l)).then(l => l && upd(l, true));
 }
 async function copyPgn() {
@@ -391,22 +481,32 @@ async function copyPgn() {
   G.moves.forEach((m, k) => { const j = judge(G, k + 1), e = G.ev[k + 1], n = m.before.split(' ')[5]; o += (m.color === 'w' ? n + '. ' : n + '... ') + m.san + (j ? KIND[j.kind][4] : '') + (e && e.t == null ? ` { [%eval ${e.m != null ? '#' + e.m : (e.c / 100).toFixed(2)}] }` : '') + ' '; });
   try { await navigator.clipboard.writeText(o + (G.h.Result || '*')); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Copy was blocked'; }
 }
-$('first').onclick = () => goto(0, true); $('prev').onclick = bwd; $('next').onclick = fwd; $('last').onclick = () => goto(G.moves.length); $('play').onclick = togglePlay; $('key').onclick = nextKey;
-$('gprev').onclick = () => showGame(R.rows[--gi].g); $('gnext').onclick = () => showGame(R.rows[++gi].g);
+const ACT = {
+  start: () => goto(0, true), first: () => goto(0, true), prev, next, play: togglePlay, sum: () => { ply = G.moves.length; setMode('sum'); }, games: () => view('home'),
+  best: () => showBest(retry ? retry.i : ply), retry: () => startRetry(ply), back: () => goto(best.i, true), nextq: () => { retry = { i: best.i, q: best.q }; best = null; retryNext(); },
+  redo: () => { const q = mineErrs(); startRetry(q[0], q); }, nextgame: () => openAt(gi + 1), flip: () => { bd.set({ ...bd.o, flipped: !bd.flipped }); render(); },
+  eng: () => { eng = !eng; $('eng').innerHTML = ''; drawMv(); drawLive(); }, copy: copyPgn, leave: () => mode === 'step' || mode === 'end' ? ACT.sum() : view('home'),
+};
+$('review').addEventListener('click', e => {
+  const a = e.target.closest('[data-a]')?.dataset.a; if (a) return ACT[a]();
+  const p = e.target.closest('[data-p]')?.dataset.p; if (p) { stopPlay(); return goto(+p); }
+  const j = e.target.closest('[data-j]')?.dataset.j?.split(','); if (j) return goto(+j[0]);
+  const v = e.target.closest('[data-pv]'); if (v) { const x = pvs[v.dataset.pv]; stopPlay(); best = retry = null; ply = x.from; line = [...x.pre, ...x.ms.slice(0, +v.dataset.n)]; sound(line.at(-1).captured); return render(); }
+  if (e.target.closest('#graph') && done(G)) { const r = $('graph').getBoundingClientRect(); stopPlay(); goto(Math.round((e.clientX - r.left) / r.width * G.moves.length)); }
+});
 addEventListener('keydown', e => {
-  if (at !== 'review' || document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
-  const f = { ArrowLeft: bwd, ArrowRight: fwd, Home: () => goto(0, true), End: () => goto(G.moves.length), ' ': togglePlay, n: nextKey, f: () => { bd.set({ ...bd.o, flipped: !bd.flipped }); render(); } }[e.key];
+  if (at !== 'review' || mode === 'load' || document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.key === ' ' || e.key === 'Enter') && e.target.tagName === 'BUTTON') return;
+  const f = { ArrowLeft: prev, ArrowRight: () => { if (mode !== 'end') next(); }, Enter: next, Home: () => goto(0, true), End: () => goto(G.moves.length), ' ': togglePlay, n: nextKey, f: ACT.flip }[e.key];
   if (f) { e.preventDefault(); f(); }
 });
-new ResizeObserver(() => { drawGraph(); }).observe($('graph'));
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (at === 'report' && R?.rows.length) drawReport(); }, 200); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (at === 'insights' && R?.rows.length) drawReport(); if (at === 'review') drawGraph(); }, 150); });
 
 /* ---------- practice ---------- */
 const DAY = 864e5, GAP = [1, 3, 7, 21, 60];
-const puzzle = e => ({ who: R.who, id: e.g.id + ':' + e.i, fen: e.g.fens[e.i - 1], last: e.i > 1 ? { from: e.g.moves[e.i - 2].from, to: e.g.moves[e.i - 2].to } : null, san: label(e.g, e.i), lan: e.g.moves[e.i - 1].lan, ev: e.g.ev[e.i - 1], kind: e.kind, why: e.why, vs: e.vs, loss: Math.round(e.loss), date: e.g.h.Date });
+const puzzle = e => ({ who: R?.who, id: e.g.id + ':' + e.i, fen: e.g.fens[e.i - 1], last: e.i > 1 ? { from: e.g.moves[e.i - 2].from, to: e.g.moves[e.i - 2].to } : null, san: label(e.g, e.i), lan: e.g.moves[e.i - 1].lan, ev: e.g.ev[e.i - 1], kind: e.kind, why: e.why, vs: e.vs, loss: Math.round(e.loss), date: e.g.h.Date });
 // Practice follows whoever the latest report is about
-const mine = () => { const w = store.get('report', null)?.who; return store.get('puz', []).filter(p => !p.who || p.who === w); };
+const mine = () => { const w = low(store.get('user', '')); return store.get('puz', []).filter(p => !p.who || p.who === w); };
 const stats = () => store.get('pst', {}); // id: {n: solved in a row, d: next due, t: tries, r: right first time}
 function due() { const s = stats(), now = Date.now(); return mine().filter(p => !s[p.id]?.n || s[p.id].d <= now); }
 function badge() { const n = due().length; $('due').hidden = !n; $('due').textContent = n > 99 ? '99+' : n; }
@@ -415,11 +515,11 @@ function startPractice(list) { P = { who: R?.who || store.get('report', null)?.w
 function fresh() { Object.assign(P, { state: 'ask', msg: '', wrong: 0, after: null }); }
 function showPractice() {
   const all = mine(), s = stats();
-  if (!all.length) { $('practice').innerHTML = '<h1>Practice</h1><div class="empty" style="margin-top:20px"><i style="background-image:url(pieces/wq.svg)"></i><h2>Nothing to practise yet</h2><p>Review some of your games. Every mistake and blunder becomes a position for you to solve here.</p><a class="btn main" href="#home">Find my games</a></div>'; return; }
+  if (!all.length) { $('practice').innerHTML = '<h1>Practice</h1><div class="empty" style="margin-top:20px"><i style="background-image:url(pieces/wq.svg)"></i><h2>Nothing to practise yet</h2><p>Review a few games in Insights. Every mistake becomes a position for you to solve here.</p><a class="btn main" href="#insights">Open Insights</a></div>'; return; }
   const d = due().filter(p => pfilter === 'all' || p.why === pfilter), kinds = [...new Set(all.map(p => p.why))];
   if (!P && d.length) startPractice(d);
   const solved = all.filter(p => s[p.id]?.n).length, tried = all.map(p => s[p.id]).filter(Boolean), first = tried.filter(x => x.r).length;
-  $('practice').innerHTML = `<h1>Practice</h1><p class="soft">Positions from your own games where you went wrong. Solve one and it comes back a few days later, to check it stuck.</p>
+  $('practice').innerHTML = `<p class="crumb"><a href="#insights">Insights</a></p><h1>Practice</h1><p class="soft">Positions from your own games where you went wrong. Solve one and it comes back a few days later, to check it stuck.</p>
   <div class="filt" style="margin:16px 0 0"><div class="seg" style="flex-wrap:wrap">${[['all', 'All'], ...kinds.map(k => [k, WHY[k]])].map(([k, n]) => `<button data-k="${k}" aria-pressed="${pfilter === k}">${n}</button>`).join('')}</div></div>
   <div class="pz"><div><div id="pboard"></div></div><div class="side"><div class="card" id="pcard"></div>
   <div class="st"><div><b>${due().length}</b><span>to do now</span></div><div><b>${solved}</b><span>solved of ${all.length}</span></div><div><b>${tried.length ? Math.round(100 * first / tried.length) + '%' : '–'}</b><span>right first try</span></div></div></div></div>`;
@@ -465,9 +565,9 @@ $('open').onclick = () => { $('err').textContent = ''; $('dpgn').showModal(); };
 function take(text) {
   const l = split(text); if (!l.length) { $('err').textContent = 'Paste a game or choose a file first.'; return; }
   if (l.length === 1) { try { openPgn(l[0]); $('dpgn').close(); } catch (e) { $('err').textContent = /not supported|No moves/.test(e.message) ? e.message : "That game couldn't be read. Check that the whole PGN was copied."; } return; }
-  const names = {}; for (const p of l) { const h = headersOf(p); for (const n of [h.White, h.Black]) if (n) names[low(n)] = (names[low(n)] || 0) + 1; }
-  const u = low($('user').value), who = names[u] ? u : Object.entries(names).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
-  $('dpgn').close(); const my = ++rrun; R = { who, name: who, where: '', n: l.length, rows: [], skipped: 0, pic: '' }; say(''); view('report'); run(l.slice(0, 50), my);
+  const names = {}; for (const p of l) { const h = headersOf(p); for (const n of [h.White, h.Black]) if (n) names[n] = (names[n] || 0) + 1; }
+  srun++; rrun++; R = null; sp = 'all'; S = { name: Object.entries(names).sort((a, b) => b[1] - a[1])[0]?.[0] || '', where: '', pgns: l.slice(0, 500), hs: [], end: true, pic: '' };
+  $('dpgn').close(); view('home'); drawHome();
 }
 $('load').onclick = () => take($('pgn').value);
 $('file').onchange = async e => { if (e.target.files.length) take((await Promise.all([...e.target.files].map(f => f.text()))).join('\n\n')); };
@@ -476,8 +576,10 @@ addEventListener('drop', async e => { e.preventDefault(); const f = [...e.dataTr
 
 /* ---------- start ---------- */
 await openingsReady; badge();
+$('depth').value = store.get('depth', 12); if (!$('depth').value) $('depth').value = 12; $('depth').onchange = () => store.set('depth', $('depth').value);
 {
-  const q = new URLSearchParams(location.search), u = q.get('u')?.slice(0, 40), saved = store.get('report', null);
-  if (u && low(u) !== saved?.who) { $('user').value = u; for (const r of document.getElementsByName('site')) r.checked = r.value === (q.get('s') === 'l' ? 'l' : 'c'); search(u, site(), +$('count').value, $('tc').value); }
-  else view(location.hash.slice(1) || 'home', false);
+  const q = new URLSearchParams(location.search), u = q.get('u')?.slice(0, 40) || store.get('user', ''), w = q.get('u') ? (q.get('s') === 'l' ? 'l' : 'c') : store.get('site', 'c');
+  $('user').value = u; for (const r of document.getElementsByName('site')) r.checked = r.value === w;
+  const v = location.hash.slice(1); view(v || 'home', false);
+  if (u) { const keep = at; search(u, w); if (keep !== 'home') view(keep); }
 }
