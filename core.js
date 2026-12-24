@@ -103,15 +103,15 @@ export const show = e => !e ? '' : e.t != null ? (e.t ? '#' : '0.0') : e.m != nu
 export const moveAcc = loss => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, loss)) - 3.1669 + 1));
 export const white = (l, turn) => turn === 'w' ? l : { ...l, c: l.c == null ? undefined : -l.c, m: l.m == null ? undefined : -l.m };
 // kind: [name, plural, badge, colour, PGN mark]
-export const KIND = {
-  br: ['Brilliant', 'Brilliant', '!!', '#0f9a92', '!!'], gr: ['Great move', 'Great', '!', '#4a86d8', '!'],
-  best: ['Best move', 'Best', '★', '#3a74e6', ''], ex: ['Excellent', 'Excellent', '✓', '#7480d4', ''],
-  good: ['Good move', 'Good', '·', '#7f9092', ''], book: ['Book move', 'Book', 'B', '#a37a56', ''],
-  i: ['Inaccuracy', 'Inaccuracies', '?!', '#bd8710', '?!'], m: ['Mistake', 'Mistakes', '?', '#db6d1f', '?'],
-  x: ['Miss', 'Misses', '×', '#c14f94', '?'], b: ['Blunder', 'Blunders', '??', '#dc3f56', '??'],
+export const KIND = { // name, plural, sign, colour, sign in a PGN, sign colour. Everyday moves share quiet colours so the rest stand out.
+  br: ['Brilliant', 'Brilliant', '!!', '#12a897', '!!', '#fff'], gr: ['Great move', 'Great', '!', '#3f86d1', '!', '#fff'],
+  best: ['Best move', 'Best', '★', '#4f9a5d', '', '#fff'], ex: ['Excellent', 'Excellent', '✓', '#4f9a5d', '', '#fff'],
+  good: ['Good move', 'Good', '·', '#4f9a5d', '', '#fff'], book: ['Book move', 'Book', 'B', '#857b6f', '', '#fff'],
+  i: ['Inaccuracy', 'Inaccuracies', '?!', '#f3c13a', '?!', '#2b2000'], m: ['Mistake', 'Mistakes', '?', '#f28c33', '?', '#2e1500'],
+  x: ['Miss', 'Misses', '×', '#ee6b86', '?', '#33000c'], b: ['Blunder', 'Blunders', '??', '#dd2f28', '??', '#fff'],
 };
 export const ERR = ['i', 'm', 'x', 'b'];
-export const chip = k => `<em class="chip" style="background:${KIND[k][3]}">${KIND[k][2]}</em>`;
+export const chip = (k, quiet) => quiet && 'best ex good book'.includes(k) && k !== 'b' ? `<em class="chip q" style="color:var(--k-${k})">${KIND[k][2]}</em>` : `<em class="chip" style="background:${KIND[k][3]};color:${KIND[k][5]}">${KIND[k][2]}</em>`;
 export const V = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 // What `by` wins by capturing on a square, if both sides keep recapturing with their cheapest piece.
 export function gain(c, sq, by) {

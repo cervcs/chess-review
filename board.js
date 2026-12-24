@@ -1,6 +1,6 @@
 // A chessboard: sliding pieces, click or drag to move, arrows, a rating badge, and right-drag to draw.
 import { Chess } from './chess.js';
-import { KIND, NAMES } from './core.js?v=12';
+import { KIND, NAMES } from './core.js?v=13';
 
 const COLOURS = { best: '#2f6fed', mine: '#e08a00' };
 
@@ -51,7 +51,7 @@ export class Board {
     });
     this.svg.innerHTML = (best ? this.arrow(best, COLOURS.best) : '') + this.notes.map(n => n.length === 2 ? this.ring(n) : this.arrow(n, COLOURS.mine)).join('');
     this.bdg.hidden = !(kind && last);
-    if (kind && last) { const [x, y] = this.xy(last.to); this.bdg.textContent = KIND[kind][2]; this.bdg.style.cssText = `background:${KIND[kind][3]};left:${Math.min(97.6, (x + 1) * 12.5 - 1.2)}%;top:${Math.max(2.4, y * 12.5 + 1.2)}%`; }
+    if (kind && last) { const [x, y] = this.xy(last.to); this.bdg.textContent = KIND[kind][2]; this.bdg.style.cssText = `background:${KIND[kind][3]};color:${KIND[kind][5]};left:${Math.min(97.6, (x + 1) * 12.5 - 1.2)}%;top:${Math.max(2.4, y * 12.5 + 1.2)}%`; }
   }
   ring(s) { const [x, y] = this.xy(s); return `<circle cx="${x + .5}" cy="${y + .5}" r=".44" fill="none" stroke="${COLOURS.mine}" stroke-width=".08"/>`; }
   arrow(u, col) {

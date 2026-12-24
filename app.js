@@ -1,6 +1,6 @@
 import { Chess } from './chess.js';
-import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=12';
-import { Board } from './board.js?v=12';
+import { $, esc, store, SAMPLE, Engine, openingsReady, win, show, moveAcc, white, KIND, ERR, chip, V, judge, accuracy, split, headersOf, parse, terminal, done, posCmd, restore, save, analyse, sanLine, WHY, why, onEngineFail, trim } from './core.js?v=13';
+import { Board } from './board.js?v=13';
 
 const root = document.documentElement;
 const html = (id, h) => { $(id).innerHTML = h; };
@@ -13,9 +13,9 @@ const clock = s => s == null ? '' : s >= 3600 ? `${Math.floor(s / 3600)}:${Strin
 const depth = () => +$('depth').value || 12;
 
 /* ---------- look, sound, tooltip ---------- */
-const look = { theme: root.dataset.theme, board: root.dataset.board || 'petrol', sound: true, arrow: true, clock: false, clockAsk: true, ...store.get('look', {}) };
+const look = { theme: root.dataset.theme, board: 'green', v: 2, sound: true, arrow: true, clock: false, clockAsk: true, ...(l => l.v === 2 || l.board !== 'petrol' ? l : { ...l, board: 'green' })(store.get('look', {})), v: 2 };
 const applyLook = () => { root.dataset.theme = look.theme; root.dataset.board = look.board; store.set('look', look); };
-const BOARDS = { petrol: ['Petrol', '#e9e6d8', '#4f8790'], rose: ['Rose', '#f4e3dd', '#b9606a'], slate: ['Slate', '#dfe3ea', '#74839c'], wood: ['Wood', '#efd9b4', '#b07d4f'] };
+const BOARDS = { green: ['Green', '#ececd8', '#6c955a'], petrol: ['Petrol', '#e9e6d8', '#4f8790'], rose: ['Rose', '#f4e3dd', '#b9606a'], slate: ['Slate', '#dfe3ea', '#74839c'], wood: ['Wood', '#efd9b4', '#b07d4f'] };
 function drawSettings() {
   html('sBoard', Object.entries(BOARDS).map(([k, [n, a, b]]) => `<button data-b="${k}" aria-label="${n}" aria-pressed="${look.board === k}"><i style="background:conic-gradient(${a} 25%,${b} 0 50%,${a} 0 75%,${b} 0)"></i></button>`).join(''));
   for (const r of document.getElementsByName('th')) r.checked = r.value === look.theme;
@@ -98,25 +98,63 @@ let S = null, srun = 0, sp = 'all', fr = 'all', fc = 'all', fq = ''; // S: the p
 const gkey = h => [low(h.White), low(h.Black), h.UTCDate || h.Date, h.UTCTime || h.StartTime || ''].join('|');
 const paint = () => { if (at === 'home') drawHome(); else if (at === 'games') drawGames(); };
 const reviewed = () => new Map(store.get('games', []).filter(x => x.v === 2).map(x => [gkey(headersOf(x.pgn)), x]));
-function gameRow(h, i, sp, done) {
-    const c = low(h.Black) === low(S.name) ? 'b' : 'w', me = c === 'w' ? 'White' : 'Black', op = c === 'w' ? 'Black' : 'White', r = resOf(h, c), k = r === 1 ? 'w' : r === 0 ? 'l' : 'd', rv = done.get(gkey(h));
-    return `<button data-g="${i}"><i class="${k}">${{ w: 'Win', l: 'Loss', d: r == null ? '–' : 'Draw' }[k]}</i><span class="pcx" style="background-image:url(pieces/${c}k.svg)" title="You played ${me}"></span><span class="o"><b>${esc(h[op] || '?')}</b>${h[op + 'Elo'] ? ` <span class="soft">${esc(h[op + 'Elo'])}</span>` : ''}<small>${esc([sp, day(h.UTCDate || h.Date)].filter(Boolean).join(', '))}</small><small class="op">${esc(openName(h))}</small></span>${rv && rv[c] != null ? `<span class="acc"><b>${pct(rv[c])}</b><small>accuracy</small></span>` : ''}<span class="go">${rv ? 'Open' : 'Review'}</span></button>`;
+const SP = { Bullet: '<path d="M4 16l9-9c2-2 5-3 7-3 0 2-1 5-3 7l-9 9zM4 16l4 4M11 9l4 4"/>', Blitz: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>', Rapid: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', Classical: '<path d="M6 3h12M6 21h12M7 3c0 6 10 12 10 18M17 3c0 6-10 12-10 18"/>', Daily: '<circle cx="12" cy="12" r="4"/><path d="M12 3v1M12 20v1M3 12h1M20 12h1M5.600 5.600l.8.8M17.600 17.600l.8.8M5.600 18.400l.8-.8M17.600 6.400l.8-.8"/>' };
+const colourOf = h => low(h.Black) === low(S.name) ? 'b' : 'w', dateOf = h => h.EndDate || h.UTCDate || h.Date, resKey = r => r === 1 ? 'w' : r === 0 ? 'l' : 'd';
+// How the game ended, when the site says so
+const howOf = (h, p) => { const t = h.Termination || '', m = t.match(/(?:won|drawn) (.+)$/i); return m ? m[1].replace(/^by /, '').replace(/^on time$/, 'on time') : /time forfeit/i.test(t) ? 'on time' : /#\s*(\{[^}]*\}\s*)?[\d/-]+\s*$/.test(p) ? 'checkmate' : ''; };
+function mini(fen, last, flip) {
+  const at = (f, r) => `left:${(flip ? 7 - f : f) * 12.5}%;top:${(flip ? r : 7 - r) * 12.5}%`; let o = '';
+  if (last) for (const s of [last.from, last.to]) o += `<u style="${at(s.charCodeAt(0) - 97, s[1] - 1)}"></u>`;
+  fen.split(' ')[0].split('/').forEach((row, y) => { let f = 0; for (const c of row) { if (+c) { f += +c; continue; } o += `<i style="${at(f, 7 - y)};background-image:url(pieces/${c < 'a' ? 'w' : 'b'}${c.toLowerCase()}.svg)"></i>`; f++; } });
+  return o;
+}
+// The final position, move count and your standout moves are worked out when a row first scrolls into view.
+function rowMore(i, el) {
+  const h = S.hs[i], c = colourOf(h), rv = reviews.get(gkey(h)), key = rv ? rv.depth : 0; let x = (S.fin ||= [])[i];
+  if (!x || x.key !== key) {
+    try {
+      const g = parse(S.pgns[i]); x = { key, pic: mini(g.fens.at(-1), g.moves.at(-1), c === 'b'), n: Math.ceil(g.moves.length / 2), k: '' };
+      if (rv && rv.ev.length === g.fens.length) { g.ev = rv.ev; const t = {}; g.moves.forEach((m, k) => { if (m.color === c) { const j = judge(g, k + 1); if (j) t[j.kind] = (t[j.kind] || 0) + 1; } }); x.k = ['br', 'gr', 'm', 'x', 'b'].filter(k => t[k]).map(k => `<span title="${KIND[k][1]}">${chip(k)}${t[k]}</span>`).join(''); }
+    } catch { x = { key, pic: '', n: 0, k: '' }; }
+    S.fin[i] = x;
+  }
+  el.querySelector('.mini').innerHTML = x.pic; el.querySelector('.mvn').textContent = x.n ? plural(x.n, 'move') : ''; el.querySelector('.kc').innerHTML = x.k;
+}
+let reviews = new Map();
+const seen = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { seen.unobserve(e.target); if (S && S.hs[e.target.dataset.g]) rowMore(+e.target.dataset.g, e.target); } }, { rootMargin: '300px' });
+const watchRows = id => { seen.disconnect(); for (const b of $(id).querySelectorAll('[data-g]')) seen.observe(b); };
+const ring = a => `<span class="ring" title="Your accuracy"><svg viewBox="0 0 60 60"><circle class="bg" cx="30" cy="30" r="26"/><circle class="fg" cx="30" cy="30" r="26" pathLength="100" stroke-dasharray="${a} 100"/></svg>${pct(a)}</span>`;
+function gameRow(h, i, sp) {
+  const c = colourOf(h), op = c === 'w' ? 'Black' : 'White', r = resOf(h, c), rv = reviews.get(gkey(h)), how = howOf(h, S.pgns[i]);
+  return `<button data-g="${i}" class="${rv ? 'rvd' : ''}"><span class="mini"></span><span class="gi"><span class="t1"><em class="res ${resKey(r)}">${r === 1 ? 'Win' : r === 0 ? 'Loss' : r == null ? '–' : 'Draw'}</em><b>${esc(h[op] || '?')}</b>${h[op + 'Elo'] ? `<span class="soft">${esc(h[op + 'Elo'])}</span>` : ''}</span><span class="op">${esc(openName(h))}</span><span class="t3"><span><i class="sq2 ${c}"></i>${c === 'w' ? 'White' : 'Black'}</span>${sp ? `<span><svg viewBox="0 0 24 24" aria-hidden="true">${SP[sp] || ''}</svg>${sp}</span>` : ''}<span>${esc(day(dateOf(h)).replace(/,? \d{4}$/, ''))}</span><span class="mvn"></span>${how ? `<span class="mvn2">${esc(how[0].toUpperCase() + how.slice(1))}</span>` : ''}</span></span><span class="kc"></span>${rv && rv[c] != null ? ring(rv[c]) : ''}<span class="go">${rv ? 'Open' : 'Review'}</span></button>`;
+}
+// Record, form, accuracy and rating over the games loaded so far
+function gameStats() {
+  const l = S.hs.map((h, i) => ({ h, c: colourOf(h), sp: speed({ h }) })).map(x => ({ ...x, r: resOf(x.h, x.c) })), n = { w: 0, d: 0, l: 0 }; for (const x of l) if (x.r != null) n[resKey(x.r)]++;
+  const acc = l.map(x => reviews.get(gkey(x.h))?.[x.c]).filter(a => a != null), by = {}; for (const x of l) { const e = +x.h[x.c === 'w' ? 'WhiteElo' : 'BlackElo']; if (e) (by[x.sp] ||= []).unshift(e); }
+  const [sp2, e] = Object.entries(by).sort((a, b) => b[1].length - a[1].length)[0] || [], lo = e && Math.min(...e), hi = e && Math.max(...e), dif = e && e.at(-1) - e[0];
+  return `<div class="gst"><div><p>Last ${plural(l.length, 'game')}</p><b>${n.w}<small>won</small> ${n.d}<small>drawn</small> ${n.l}<small>lost</small></b><div class="wdl">${['w', 'd', 'l'].map(k => n[k] ? `<i class="${k}" style="flex:${n[k]}"></i>` : '').join('')}</div></div>
+    <div><p>Recent form, newest first</p><div class="form">${l.filter(x => x.r != null).slice(0, 10).map(x => { const k = resKey(x.r); return `<i class="${k}">${k.toUpperCase()}</i>`; }).join('')}</div></div>
+    <div><p>Your accuracy</p><b>${acc.length ? pct(avg(acc)) + `<small>in ${acc.length} reviewed</small>` : '–<small>review a game</small>'}</b></div>
+    ${e ? `<div><p>${esc(sp2 || 'Game')} rating</p><b>${e.at(-1)}${dif ? `<small class="${dif > 0 ? 'up' : 'dn'}">${dif > 0 ? '+' : '−'}${Math.abs(dif)}</small>` : ''}</b>${e.length > 2 && hi > lo ? `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path d="M${e.map((v, i) => `${(i / (e.length - 1) * 100).toFixed(1)} ${(27 - (v - lo) / (hi - lo) * 24).toFixed(1)}`).join('L')}"/></svg>` : ''}</div>` : ''}</div>`;
 }
 function drawHome() {
   heroStart(); $('recent').hidden = !S; if (!S) return;
-  const done = reviewed(), l = S.pgns.slice(0, 3).map((p, i) => { const h = S.hs[i] ||= headersOf(p); return gameRow(h, i, speed({ h }), done); }).join('');
-  html('recent', `<div class="rh"><h2>${esc(S.name)}'s latest games</h2><a class="btn" href="#games">See all games</a></div><div class="gl2">${l || `<p class="soft pad">${S.busy ? 'Finding your games…' : esc(S.msg || 'No games found.')}</p>`}</div>`);
+  reviews = reviewed(); const l = S.pgns.slice(0, 3).map((p, i) => { const h = S.hs[i] ||= headersOf(p); return gameRow(h, i, speed({ h })); }).join('');
+  html('recent', `<div class="rh"><h2>${esc(S.name)}'s latest games</h2><a class="btn" href="#games">See all games</a></div><div class="gl2">${l || `<p class="soft pad">${S.busy ? 'Finding your games…' : esc(S.msg || 'No games found.')}</p>`}</div>`); watchRows('recent');
 }
 function drawGames() {
   $('phead').hidden = $('nog').hidden = false; $(S ? 'nog' : 'phead').hidden = true;
   if (!S) { $('filters').hidden = $('gbusy').hidden = $('more').hidden = true; html('glist', ''); $('gmsg').textContent = ''; return; }
-  html('phead', `${S.pic ? `<img class="av" alt="" src="${esc(S.pic)}">` : `<div class="av">${esc((S.name || '?')[0].toUpperCase())}</div>`}<div class="grow"><h1>${esc(S.name)}</h1><p class="soft">${S.where === 'c' ? 'Chess.com' : S.where === 'l' ? 'Lichess' : 'From your file'}</p></div><button id="swap">Change player</button>`);
+  reviews = reviewed(); S.pgns.forEach((p, i) => { S.hs[i] ||= headersOf(p); });
+  html('phead', `<div class="who">${S.pic ? `<img class="av" alt="" src="${esc(S.pic)}">` : `<div class="av">${esc((S.name || '?')[0].toUpperCase())}</div>`}<div class="grow"><h1>${esc(S.name)}</h1><p class="soft">${S.where === 'c' ? 'Chess.com' : S.where === 'l' ? 'Lichess' : 'From your file'}</p></div><button id="swap">Change player</button></div>${S.pgns.length ? gameStats() : ''}`);
   $('swap').onclick = () => { location.hash = 'home'; view('home', false); $('user').focus(); $('user').select(); };
-  const done = reviewed();
   const l = S.pgns.map((p, i) => { const h = S.hs[i] ||= headersOf(p); return { h, i, sp: speed({ h }) }; }).filter(x => { const c = low(x.h.Black) === low(S.name) ? 'b' : 'w'; return (sp === 'all' || x.sp === sp) && (fc === 'all' || c === fc) && (fr === 'all' || resOf(x.h, c) === +fr) && (!fq || low(c === 'w' ? x.h.Black : x.h.White).includes(low(fq)) || low(openName(x.h)).includes(low(fq))); }), kinds = [...new Set(S.hs.map(h => speed({ h })).filter(Boolean))];
   html('fsp', `<option value="all">All speeds</option>${kinds.map(k => `<option ${sp === k ? 'selected' : ''}>${k}</option>`).join('')}`); $('filters').hidden = !S.pgns.length;
-  html('glist', l.map(({ h, i, sp }) => gameRow(h, i, sp, done)).join('') || (S.busy ? '' : `<p class="soft pad">${S.pgns.length ? 'No games match those filters.' : ''}</p>`));
-  $('gbusy').hidden = !S.busy; $('more').hidden = S.busy || S.end || !S.where; $('gmsg').textContent = S.msg || '';
+  const mon = []; for (const x of l) { const m = (dateOf(x.h) || '').slice(0, 7); if (mon.at(-1)?.m !== m) mon.push({ m, l: [] }); mon.at(-1).l.push(x); }
+  const title = m => /^\d{4}\.\d\d$/.test(m) ? new Date(+m.slice(0, 4), m.slice(5) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'Undated';
+  html('glist', mon.map(({ m, l }) => `<div class="mon"><h2>${title(m)}</h2><span>${plural(l.length, 'game')}</span></div>${l.map(({ h, i, sp }) => gameRow(h, i, sp)).join('')}`).join('') || (S.busy ? '' : `<p class="soft pad">${S.pgns.length ? 'No games match those filters.' : ''}</p>`));
+  $('gbusy').hidden = !S.busy; $('more').hidden = S.busy || S.end || !S.where; $('gmsg').textContent = S.msg || ''; watchRows('glist');
 }
 const resOf = (h, c) => /^1\/2/.test(h.Result) ? .5 : /^(1-0|0-1)$/.test(h.Result) ? +((h.Result === '1-0') === (c === 'w')) : null;
 const openName = h => h.Opening && h.Opening !== '?' ? h.Opening : decodeURIComponent((h.ECOUrl || '').split('/').pop()).replace(/-/g, ' ').replace(/\s?\d+\..*$/, '').replace(/\.{3}.*$/, '').replace(/ with \d.*$/i, '');
@@ -478,7 +516,7 @@ function drawMv(scroll) {
   const el = $('mv'); let h = '';
   G.moves.forEach((m, k) => {
     const i = k + 1, n = m.before.split(' ')[5], j = judge(G, i); if (m.color === 'w') h += `<span>${n}.</span>`; else if (!k) h += `<span>${n}.</span><i></i>`;
-    h += `<button data-p="${i}" class="${i === ply && !line.length ? 'on' : ''}">${esc(m.san)}${j ? chip(j.kind) : ''}${look.clock && G.spent[i] != null ? `<small>${G.spent[i] < 10 ? G.spent[i].toFixed(1) : Math.round(G.spent[i])}s</small>` : ''}</button>`;
+    h += `<button data-p="${i}" class="${i === ply && !line.length ? 'on' : ''}"><span class="s"${j && !['best', 'ex', 'good', 'book'].includes(j.kind) ? ` style="color:var(--k-${j.kind})"` : ''}>${esc(m.san)}</span>${j ? chip(j.kind, 1) : ''}${look.clock && G.spent[i] != null ? `<small>${G.spent[i] < 10 ? G.spent[i].toFixed(1) : Math.round(G.spent[i])}s</small>` : ''}</button>`;
   });
   const y = el.scrollTop; el.innerHTML = h; el.scrollTop = y;
   const on = el.querySelector('.on'); if (scroll) el.scrollTop = on ? on.offsetTop - el.offsetTop - el.clientHeight / 2 + 18 : 0;
@@ -492,8 +530,8 @@ function drawGraph() {
   const el = $('graph'); if (!G || !el) return;
   const W = el.clientWidth || 400, H = 84, n = G.moves.length, X = i => i / n * W, Y = e => H - win(e) / 100 * H, pts = G.ev.map((e, i) => e && [X(i), Y(e)]).filter(Boolean);
   el.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  el.innerHTML = (pts.length > 1 ? `<path fill="#f7f5ee" d="M${pts[0][0]} ${H}${pts.map(p => 'L' + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('')}L${pts.at(-1)[0]} ${H}Z"/>` : '') +
-    `<line x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#8a9a9b" stroke-dasharray="3 4"/>${mode === 'step' ? `<line x1="${X(ply)}" x2="${X(ply)}" y2="${H}" stroke="#ff6a43" stroke-width="3"/>` : ''}` +
+  el.innerHTML = (pts.length > 1 ? `<path fill="#f4f4f2" d="M${pts[0][0]} ${H}${pts.map(p => 'L' + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('')}L${pts.at(-1)[0]} ${H}Z"/>` : '') +
+    `<line x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#85858c" stroke-dasharray="3 4"/>${mode === 'step' ? `<line x1="${X(ply)}" x2="${X(ply)}" y2="${H}" stroke="var(--acc)" stroke-width="3"/>` : ''}` +
     G.moves.map((_, k) => { const j = judge(G, k + 1); return j && KEYS.includes(j.kind) ? `<circle cx="${Math.max(6, Math.min(W - 6, X(k + 1)))}" cy="${Math.max(7, Math.min(H - 7, Y(G.ev[k + 1])))}" r="5" fill="${KIND[j.kind][3]}" stroke="#fff" stroke-width="1.5"/>` : ''; }).join('');
 }
 function drawLive() {

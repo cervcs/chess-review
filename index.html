@@ -4,12 +4,12 @@
 <meta name="description" content="Free chess game review for Chess.com and Lichess players. Type a username and Stockfish 19 rates every move.">
 <meta property="og:title" content="Chess game review"><meta property="og:description" content="Type your Chess.com or Lichess username. Stockfish 19 rates every move, free.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0f2529">
+<meta name="theme-color" content="#19191b">
 <link rel="icon" href="pieces/wn.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=12">
-<script>try{const t=JSON.parse(localStorage.getItem('cg.look')||'{}');if(t.theme)document.documentElement.dataset.theme=t.theme;if(t.board)document.documentElement.dataset.board=t.board}catch{}</script>
+<link rel="stylesheet" href="style.css?v=13">
+<script>try{const t=JSON.parse(localStorage.getItem('cg.look')||'{}');if(t.theme)document.documentElement.dataset.theme=t.theme;if(t.board&&(t.v===2||t.board!=='petrol'))document.documentElement.dataset.board=t.board}catch{}</script>
 </head><body>
 <header class="nav">
   <a class="logo" href="#home" aria-label="Game review, home"><span></span>Game review</a>
@@ -95,5 +95,5 @@
   <input type="file" id="file" accept=".pgn,.txt" multiple aria-label="PGN file">
   <p id="err" role="alert"></p><button id="load" class="main">Review it</button></dialog>
 <div id="tip" hidden></div>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body></html>
